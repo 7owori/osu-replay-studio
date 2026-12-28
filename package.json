@@ -1,17 +1,20 @@
 {
   "name": "osu-replay-studio",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "Local o!rdr-style osu! replay video renderer powered by danser-go and FFmpeg NVENC",
   "author": "owori",
   "main": "electron-main.js",
   "scripts": {
     "start": "electron .",
     "server": "node server.js",
-    "dist": "electron-builder --win nsis"
+    "dist:dir": "electron-builder --win dir",
+    "dist": "powershell -NoProfile -ExecutionPolicy Bypass -File build_setup.ps1"
   },
   "build": {
     "appId": "com.owori.osureplaystudio",
     "productName": "o!rdr Local Studio",
+    "executableName": "OsuReplayStudio",
+    "asar": false,
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -32,30 +35,21 @@
         "filter": [
           "**/*",
           "!videos/**",
-          "!logs/**"
+          "!logs/**",
+          "!screenshots/**"
         ]
       }
     ],
     "win": {
       "target": [
         {
-          "target": "nsis",
+          "target": "dir",
           "arch": [
             "x64"
           ]
         }
       ],
       "icon": "build/icon.ico"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "o!rdr Local Studio",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico"
     }
   },
   "devDependencies": {

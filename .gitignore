@@ -8,3 +8,5 @@ user_preset.json
 *.mp4
 *.osr
 *.osk
+installer/payload.zip
+installer/_*

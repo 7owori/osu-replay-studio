@@ -2,23 +2,86 @@ const $ = (id) => document.getElementById(id);
 
 let allReplays = [];
 let allSkins = [];
+let defaultFallbackSkin = "default";
 let selectedReplay = null;
-let currentVideoPath = null;
+let lastOutputPath = null;
 let isRendering = false;
 let previewDebounce = null;
 let previewSeq = 0;
 
-function showToast(msg, ms = 3200) {
-  const t = $("toast");
-  t.textContent = msg;
-  t.classList.remove("hidden");
-  clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.add("hidden"), ms);
+// ============================================================
+// THEME (Monochrome Dark / Light + Circular ViewTransition)
+// ============================================================
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const isLight = theme === "light";
+  $("icoMoon").hidden = isLight;
+  $("icoSun").hidden = !isLight;
+  try { localStorage.setItem("ors.theme", theme); } catch {}
 }
 
-function fmtSize(bytes) {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${Math.round(bytes / 1024)} KB`;
+function initTheme() {
+  let saved = "dark";
+  try { saved = localStorage.getItem("ors.theme") || "dark"; } catch {}
+  applyTheme(saved === "light" ? "light" : "dark");
+
+  $("btnTheme").addEventListener("click", (e) => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    if (!document.startViewTransition) {
+      applyTheme(next);
+      return;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const maxR = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const tr = document.startViewTransition(() => applyTheme(next));
+    tr.ready.then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${maxR}px at ${x}px ${y}px)`] },
+        { duration: 380, easing: "cubic-bezier(.22, 1, .36, 1)", pseudoElement: "::view-transition-new(root)" }
+      );
+    }).catch(() => {});
+  });
+}
+
+// ============================================================
+// COLLAPSIBLE REPLAY SIDEBAR
+// ============================================================
+function setSidebarCollapsed(collapsed) {
+  $("replaySidebar").classList.toggle("collapsed", collapsed);
+  $("btnToggleSidebar").setAttribute("aria-pressed", String(!collapsed));
+  try { localStorage.setItem("ors.sidebarCollapsed", collapsed ? "1" : "0"); } catch {}
+}
+
+function initSidebar() {
+  let collapsed = false;
+  try { collapsed = localStorage.getItem("ors.sidebarCollapsed") === "1"; } catch {}
+  setSidebarCollapsed(collapsed);
+
+  $("btnToggleSidebar").addEventListener("click", () => {
+    setSidebarCollapsed(!$("replaySidebar").classList.contains("collapsed"));
+  });
+  $("btnCollapseSidebar").addEventListener("click", () => setSidebarCollapsed(true));
+}
+
+// ============================================================
+// EGG BOUNCE & TOAST
+// ============================================================
+function bounceEgg() {
+  const el = $("brandEgg");
+  el.classList.remove("jump");
+  void el.offsetWidth;
+  el.classList.add("jump");
+}
+$("brandEgg").addEventListener("click", bounceEgg);
+
+function showToast(msg, ms = 3200) {
+  const t = $("toast");
+  $("toastText").textContent = msg;
+  t.hidden = false;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
 function fmtDate(iso) {
@@ -30,7 +93,7 @@ function fmtDate(iso) {
 
 function modBadgesHtml(mods) {
   if (!mods || !mods.length) return `<span class="mod-pill">NM</span>`;
-  return mods.map((m) => `<span class="mod-pill ${m.toLowerCase()}">${m}</span>`).join("");
+  return mods.map((m) => `<span class="mod-pill">${escapeHtml(m)}</span>`).join("");
 }
 
 function escapeHtml(s) {
@@ -61,21 +124,19 @@ const ZONES = {
 function updateStaticIndicators() {
   const o = collectOptions();
   const encLabel = o.encoder === "h264_nvenc" ? "NVENC H.264" : o.encoder === "hevc_nvenc" ? "NVENC HEVC" : "CPU x264";
-  const mbChip = o.motionBlur ? `<span class="pv-spec-chip accent">MB ${o.mbMultiplier}x</span>` : "";
+  const mbChip = o.motionBlur ? `<span class="spec-pill hi">MB ${o.mbMultiplier}x</span>` : "";
   $("pvSpecPills").innerHTML = `
-    <span class="pv-spec-chip">${o.width}&times;${o.height}</span>
-    <span class="pv-spec-chip">${o.fps} FPS</span>
-    <span class="pv-spec-chip accent">${encLabel} CQ${o.quality}</span>
+    <span class="spec-pill">${o.width}&times;${o.height}</span>
+    <span class="spec-pill">${o.fps} FPS</span>
+    <span class="spec-pill hi">${encLabel} CQ${o.quality}</span>
     ${mbChip}
   `;
 
-  // Audio meters
   $("pvMeterGlobal").style.width = `${o.volumeGlobal}%`;
   $("pvMeterMusic").style.width = `${Math.round((o.volumeMusic * o.volumeGlobal) / 100)}%`;
   $("pvMeterHit").style.width = `${Math.round((o.volumeHitsound * o.volumeGlobal) / 100)}%`;
-  $("pvNoBmHit").classList.toggle("hidden", !o.ignoreBeatmapHitsounds);
+  $("pvNoBmHit").hidden = !o.ignoreBeatmapHitsounds;
 
-  // Clip timeline
   const totalRef = 180;
   const s = o.startSec !== "" ? Math.max(0, Number(o.startSec)) : null;
   const e = o.endSec !== "" ? Math.max(0, Number(o.endSec)) : null;
@@ -106,8 +167,8 @@ async function fetchRealPreviewFrame() {
   const timeSec = Math.max(1, Number($("pvTimeSec").value) || 45);
 
   $("pvDot").classList.add("busy");
-  $("pvLoadingBadge").classList.remove("hidden");
-  $("pvPlaceholderText").textContent = "Рендер реального кадра из danser-go (~2–3с)...";
+  $("pvLoadingBadge").hidden = false;
+  $("pvPlaceholderText").textContent = "Снимаю реальный кадр из danser-go (~2–3с)…";
 
   try {
     const resp = await fetch("/api/preview-frame", {
@@ -120,40 +181,39 @@ async function fetchRealPreviewFrame() {
       }),
     }).then((r) => r.json());
 
-    if (mySeq !== previewSeq) return; // Superseded by newer change
+    if (mySeq !== previewSeq) return;
 
     if (resp.ok && resp.url) {
       const img = $("pvRealImg");
       img.onload = () => {
-        img.classList.remove("hidden");
-        $("pvPlaceholder").classList.add("hidden");
-        $("pvLoadingBadge").classList.add("hidden");
+        img.hidden = false;
+        $("pvPlaceholder").hidden = true;
+        $("pvLoadingBadge").hidden = true;
         $("pvDot").classList.remove("busy");
       };
       img.onerror = () => {
-        $("pvLoadingBadge").classList.add("hidden");
+        $("pvLoadingBadge").hidden = true;
         $("pvDot").classList.remove("busy");
       };
       img.src = resp.url;
     } else {
-      $("pvLoadingBadge").classList.add("hidden");
+      $("pvLoadingBadge").hidden = true;
       $("pvDot").classList.remove("busy");
-      if ($("pvRealImg").classList.contains("hidden")) {
+      if ($("pvRealImg").hidden) {
         $("pvPlaceholderText").textContent = resp.error || "Не удалось снять кадр";
       }
     }
   } catch {
     if (mySeq === previewSeq) {
-      $("pvLoadingBadge").classList.add("hidden");
+      $("pvLoadingBadge").hidden = true;
       $("pvDot").classList.remove("busy");
     }
   }
 }
 
 function bindPreviewInteractions() {
-  // Visual controls trigger debounced real danser frame refresh
   const visualIds = new Set([
-    "optSkin", "optBgDim", "optBgBlur", "optCursorScale",
+    "optSkin", "optFallbackSkin", "optBgDim", "optBgBlur", "optBgParallax", "optCursorScale",
     "optUseSkinCursor", "optUseSkinColors", "optUseBeatmapColors",
     "optSnakingIn", "optShowStoryboard", "optShowVideo", "optCursorRipples", "optShowHitLighting",
     "optShowHud", "optShowPP", "optShowFcPP", "optShowTapBpm",
@@ -174,21 +234,17 @@ function bindPreviewInteractions() {
     });
   });
 
-  // Preview time controls
   $("btnPvPrev").addEventListener("click", () => {
-    const cur = Math.max(1, (Number($("pvTimeSec").value) || 45) - 15);
-    $("pvTimeSec").value = cur;
+    $("pvTimeSec").value = Math.max(1, (Number($("pvTimeSec").value) || 45) - 15);
     schedulePreviewRender(100);
   });
   $("btnPvNext").addEventListener("click", () => {
-    const cur = Math.min(999, (Number($("pvTimeSec").value) || 45) + 15);
-    $("pvTimeSec").value = cur;
+    $("pvTimeSec").value = Math.min(999, (Number($("pvTimeSec").value) || 45) + 15);
     schedulePreviewRender(100);
   });
   $("pvTimeSec").addEventListener("change", () => schedulePreviewRender(200));
   $("btnPvRefresh").addEventListener("click", () => fetchRealPreviewFrame());
 
-  // Subtle hover zone overlay on the real danser frame
   const zoneBox = $("pvZoneBox");
   const zoneLbl = $("pvZoneLabel");
   document.querySelectorAll("[data-zone]").forEach((ctrl) => {
@@ -203,13 +259,13 @@ function bindPreviewInteractions() {
         zoneBox.style.width = z.width;
         zoneBox.style.height = z.height;
         zoneLbl.textContent = z.label;
-        zoneBox.classList.remove("hidden");
+        zoneBox.hidden = false;
       } else {
-        zoneBox.classList.add("hidden");
+        zoneBox.hidden = true;
       }
     });
     ctrl.addEventListener("mouseleave", () => {
-      zoneBox.classList.add("hidden");
+      zoneBox.hidden = true;
       $("pvAudioBox").classList.remove("pv-highlight");
       $("pvTimelineBox").classList.remove("pv-highlight");
     });
@@ -219,11 +275,11 @@ function bindPreviewInteractions() {
 // ============================================================
 // TABS & FORM CONTROLS
 // ============================================================
-document.querySelectorAll(".tab").forEach((btn) => {
+document.querySelectorAll(".seg .tab").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".seg .tab").forEach((b) => b.setAttribute("aria-pressed", "false"));
     document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
-    btn.classList.add("active");
+    btn.setAttribute("aria-pressed", "true");
     $(`tab-${btn.dataset.tab}`).classList.add("active");
   });
 });
@@ -244,7 +300,7 @@ for (const [inpId, lblId, fn] of rangeMap) {
 }
 
 $("optMotionBlur").addEventListener("change", () => {
-  $("mbSettings").classList.toggle("hidden", !$("optMotionBlur").checked);
+  $("mbSettings").hidden = !$("optMotionBlur").checked;
 });
 
 function collectOptions() {
@@ -263,8 +319,10 @@ function collectOptions() {
     ignoreFails: $("optIgnoreFails").checked,
 
     skin: $("optSkin").value,
+    fallbackSkin: $("optFallbackSkin").value || "",
     bgDim: Number($("optBgDim").value),
     bgBlur: Number($("optBgBlur").value),
+    bgParallax: $("optBgParallax").checked,
     cursorScale: Number($("optCursorScale").value),
     useSkinCursor: $("optUseSkinCursor").checked,
     useSkinColors: $("optUseSkinColors").checked,
@@ -316,7 +374,7 @@ function applyPreset(p) {
   setVal("optEncoder", p.encoder);
   setVal("optQuality", p.quality);
   setChk("optMotionBlur", p.motionBlur);
-  $("mbSettings").classList.toggle("hidden", !$("optMotionBlur").checked);
+  $("mbSettings").hidden = !$("optMotionBlur").checked;
   setVal("optMbMult", p.mbMultiplier);
   setVal("optMbBlend", p.mbBlendFrames);
   setChk("optSkipIntro", p.skipIntro);
@@ -324,8 +382,10 @@ function applyPreset(p) {
   setChk("optIgnoreFails", p.ignoreFails);
 
   if (p.skin) setVal("optSkin", p.skin);
+  if (p.fallbackSkin !== undefined) setVal("optFallbackSkin", p.fallbackSkin);
   setVal("optBgDim", p.bgDim);
   setVal("optBgBlur", p.bgBlur);
+  setChk("optBgParallax", Boolean(p.bgParallax));
   setVal("optCursorScale", p.cursorScale);
   setChk("optUseSkinCursor", p.useSkinCursor);
   setChk("optUseSkinColors", p.useSkinColors);
@@ -367,7 +427,7 @@ function applyPreset(p) {
 }
 
 // ============================================================
-// REPLAYS, SKINS, VIDEOS, RENDERING, UPDATER
+// REPLAYS & SKINS
 // ============================================================
 function renderReplayList() {
   const q = $("replaySearch").value.trim().toLowerCase();
@@ -380,6 +440,7 @@ function renderReplayList() {
     );
   });
 
+  $("replayCount").textContent = String(allReplays.length);
   const el = $("replayList");
   if (!filtered.length) {
     el.innerHTML = `<div class="empty-state">Реплеи не найдены</div>`;
@@ -389,14 +450,14 @@ function renderReplayList() {
   el.innerHTML = filtered
     .map((r) => {
       const sel = selectedReplay && selectedReplay.filePath === r.filePath ? "selected" : "";
-      const missStr = r.countMiss > 0 ? `<span class="miss-bad">${r.countMiss}X</span>` : `<span class="acc-good">FC</span>`;
+      const missStr = r.countMiss > 0 ? `<span class="miss-txt">${r.countMiss}X</span>` : `<span class="acc-txt">FC</span>`;
       return `
         <div class="replay-card ${sel}" data-path="${escapeHtml(r.filePath)}">
           <div class="replay-title">${escapeHtml(r.title)}</div>
           <div class="replay-meta">
             <div class="replay-stats">
               ${modBadgesHtml(r.mods)}
-              <span class="acc-good">${r.accuracy.toFixed(2)}%</span>
+              <span class="acc-txt">${r.accuracy.toFixed(2)}%</span>
               ${missStr}
               <span>${r.maxCombo}x</span>
             </div>
@@ -409,8 +470,7 @@ function renderReplayList() {
 
   el.querySelectorAll(".replay-card").forEach((card) => {
     card.addEventListener("click", () => {
-      const p = card.dataset.path;
-      const found = allReplays.find((x) => x.filePath === p);
+      const found = allReplays.find((x) => x.filePath === card.dataset.path);
       if (found) selectReplay(found);
     });
   });
@@ -422,18 +482,18 @@ function selectReplay(r) {
   $("selectedBanner").innerHTML = `
     <div class="selected-title">${escapeHtml(r.title)}</div>
     <div class="selected-sub">
-      <span>Игрок: <strong>${escapeHtml(r.player)}</strong></span>
+      <span><strong>${escapeHtml(r.player)}</strong></span>
       ${modBadgesHtml(r.mods)}
-      <span class="acc-good">${r.accuracy.toFixed(2)}%</span>
+      <span class="acc-txt">${r.accuracy.toFixed(2)}%</span>
       <span>${r.count300}/${r.count100}/${r.count50}/${r.countMiss}</span>
-      <span>Макс. комбо: ${r.maxCombo}x</span>
+      <span>${r.maxCombo}x</span>
     </div>
   `;
   $("btnRender").disabled = isRendering;
   schedulePreviewRender(150);
 }
 
-function renderSkinSelect(preferredName) {
+function renderSkinSelect(preferredName, preferredFallback) {
   const q = $("skinSearch").value.trim().toLowerCase();
   const prev = preferredName || $("optSkin").value;
   const sel = $("optSkin");
@@ -446,6 +506,17 @@ function renderSkinSelect(preferredName) {
   } else if ([...sel.options].some((o) => o.value === "rektygon editnov")) {
     sel.value = "rektygon editnov";
   }
+
+  // Populate fallback skin selector (always shows all skins)
+  const fb = $("optFallbackSkin");
+  const prevFb = preferredFallback !== undefined ? preferredFallback : fb.value;
+  fb.innerHTML = `<option value="">Авто (${escapeHtml(defaultFallbackSkin)})</option>` +
+    allSkins.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join("");
+  if (prevFb && [...fb.options].some((o) => o.value === prevFb)) {
+    fb.value = prevFb;
+  } else {
+    fb.value = "";
+  }
 }
 
 async function loadReplays() {
@@ -455,120 +526,45 @@ async function loadReplays() {
   if (!selectedReplay && allReplays.length) selectReplay(allReplays[0]);
 }
 
-async function loadSkins(preferredName) {
+async function loadSkins(preferredName, preferredFallback) {
   const res = await fetch("/api/skins").then((r) => r.json());
   allSkins = res.skins || [];
-  renderSkinSelect(preferredName);
+  renderSkinSelect(preferredName, preferredFallback);
 
   const skinNamesLower = new Set(allSkins.map((s) => s.name.toLowerCase()));
   const unimported = (res.oskFiles || []).filter((o) => !skinNamesLower.has(o.name.toLowerCase()));
   const bar = $("lazerOskBar");
   if (unimported.length) {
-    bar.classList.remove("hidden");
-    bar.innerHTML = `<span>Найдены .osk из lazer:</span>` +
-      unimported.map((o) => `<button class="btn btn-sm btn-secondary" data-osk="${escapeHtml(o.filePath)}">+ ${escapeHtml(o.name)}</button>`).join("");
+    bar.hidden = false;
+    bar.innerHTML = `<span>Из osu!lazer:</span>` +
+      unimported.map((o) => `<button class="chip sm" type="button" data-osk="${escapeHtml(o.filePath)}">+ ${escapeHtml(o.name)}</button>`).join("");
     bar.querySelectorAll("button").forEach((b) => {
       b.addEventListener("click", async () => {
         b.disabled = true;
-        b.textContent = "Импорт...";
+        b.textContent = "Импорт…";
         const resp = await fetch("/api/import-osk", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ filePath: b.dataset.osk }),
         }).then((r) => r.json());
         if (resp.skinName) {
-          showToast(`Скин «${resp.skinName}» импортирован!`);
+          showToast(`Скин «${resp.skinName}» импортирован`);
           await loadSkins(resp.skinName);
           schedulePreviewRender(150);
         }
       });
     });
   } else {
-    bar.classList.add("hidden");
+    bar.hidden = true;
   }
 }
 
-async function loadVideos(autoPlayName) {
-  const res = await fetch("/api/videos").then((r) => r.json());
-  const videos = res.videos || [];
-  $("videoCount").textContent = String(videos.length);
-  const el = $("videoList");
-
-  if (!videos.length) {
-    el.innerHTML = `<div class="empty-state">Пока нет отрендеренных видео</div>`;
-    return;
-  }
-
-  el.innerHTML = videos
-    .map((v) => {
-      const act = currentVideoPath === v.filePath ? "active" : "";
-      return `
-        <div class="video-card ${act}" data-url="${escapeHtml(v.url)}" data-path="${escapeHtml(v.filePath)}" data-name="${escapeHtml(v.name)}">
-          <div class="video-name">${escapeHtml(v.name)}</div>
-          <div class="video-foot">
-            <span>${fmtSize(v.sizeBytes)} &middot; ${fmtDate(v.createdAt)}</span>
-            <div class="video-btns">
-              <button class="btn btn-ghost btn-sm btn-reveal" data-path="${escapeHtml(v.filePath)}" title="Показать в папке">&#128193;</button>
-              <button class="btn btn-ghost btn-sm btn-del" data-name="${escapeHtml(v.name)}" title="Удалить">&#128465;</button>
-            </div>
-          </div>
-        </div>
-      `;
-    })
-    .join("");
-
-  el.querySelectorAll(".video-card").forEach((card) => {
-    card.addEventListener("click", (e) => {
-      if (e.target.closest("button")) return;
-      playVideo(card.dataset.url, card.dataset.path, card.dataset.name);
-    });
-  });
-
-  el.querySelectorAll(".btn-reveal").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      fetch("/api/open-folder", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filePath: btn.dataset.path }),
-      });
-    });
-  });
-
-  el.querySelectorAll(".btn-del").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      if (!confirm(`Удалить ${btn.dataset.name}?`)) return;
-      await fetch(`/api/videos/${encodeURIComponent(btn.dataset.name)}`, { method: "DELETE" });
-      if (currentVideoPath && currentVideoPath.endsWith(btn.dataset.name)) {
-        $("playerWrap").classList.add("hidden");
-        $("videoPlayer").pause();
-        currentVideoPath = null;
-      }
-      await loadVideos();
-    });
-  });
-
-  if (autoPlayName) {
-    const target = videos.find((v) => v.name === autoPlayName);
-    if (target) playVideo(target.url, target.filePath, target.name);
-  }
-}
-
-function playVideo(url, filePath, name) {
-  currentVideoPath = filePath;
-  $("playerWrap").classList.remove("hidden");
-  $("playerTitle").textContent = name;
-  const vp = $("videoPlayer");
-  vp.src = url;
-  vp.load();
-  vp.play().catch(() => {});
-  document.querySelectorAll(".video-card").forEach((c) => {
-    c.classList.toggle("active", c.dataset.path === filePath);
-  });
-}
-
+// ============================================================
+// DRAG & DROP ANYWHERE IN WINDOW + FILE PICKERS
+// ============================================================
 async function uploadOsrFile(file) {
   if (!file) return;
-  showToast(`Загрузка ${file.name}...`);
+  showToast(`Загрузка ${file.name}…`);
   const resp = await fetch("/api/upload-osr", {
     method: "POST",
     headers: { "X-Filename": encodeURIComponent(file.name) },
@@ -577,39 +573,64 @@ async function uploadOsrFile(file) {
   if (resp.replay) {
     await loadReplays();
     selectReplay(resp.replay);
-    showToast("Реплей загружен!");
+    showToast("Реплей загружен");
   } else {
-    showToast(`Ошибка: ${resp.error || "не удалось прочитать .osr"}`);
+    showToast(`Ошибка: ${resp.error || "не удалось прочитать .osr"}`, 4200);
   }
 }
 
-const dz = $("dropZone");
-dz.addEventListener("click", () => $("fileInputOsr").click());
-$("fileInputOsr").addEventListener("change", (e) => uploadOsrFile(e.target.files[0]));
-dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
-dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
-dz.addEventListener("drop", (e) => {
-  e.preventDefault();
-  dz.classList.remove("dragover");
-  const file = e.dataTransfer.files[0];
-  if (file) uploadOsrFile(file);
+$("dropZone").addEventListener("click", () => $("fileInputOsr").click());
+$("fileInputOsr").addEventListener("change", (e) => {
+  if (e.target.files[0]) uploadOsrFile(e.target.files[0]);
+  e.target.value = "";
 });
 
-$("btnImportOsk").addEventListener("click", () => $("fileInputOsk").click());
-$("fileInputOsk").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => {
+  if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) {
+    e.preventDefault();
+    dragDepth++;
+    $("dropOverlay").classList.add("show");
+  }
+});
+window.addEventListener("dragover", (e) => {
+  if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault();
+});
+window.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) $("dropOverlay").classList.remove("show");
+});
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $("dropOverlay").classList.remove("show");
+  const file = e.dataTransfer?.files?.[0];
   if (!file) return;
-  showToast(`Импорт скина ${file.name}...`);
+  if (file.name.toLowerCase().endsWith(".osk")) {
+    importOskFile(file);
+  } else {
+    uploadOsrFile(file);
+  }
+});
+
+async function importOskFile(file) {
+  showToast(`Импорт скина ${file.name}…`);
   const resp = await fetch("/api/import-osk", {
     method: "POST",
     headers: { "X-Filename": encodeURIComponent(file.name) },
     body: await file.arrayBuffer(),
   }).then((r) => r.json());
   if (resp.skinName) {
-    showToast(`Скин «${resp.skinName}» готов!`);
+    showToast(`Скин «${resp.skinName}» готов`);
     await loadSkins(resp.skinName);
     schedulePreviewRender(150);
   }
+}
+
+$("btnImportOsk").addEventListener("click", () => $("fileInputOsk").click());
+$("fileInputOsk").addEventListener("change", (e) => {
+  if (e.target.files[0]) importOskFile(e.target.files[0]);
+  e.target.value = "";
 });
 
 $("replaySearch").addEventListener("input", renderReplayList);
@@ -618,86 +639,130 @@ $("btnRefreshReplays").addEventListener("click", loadReplays);
 $("btnOpenRenders").addEventListener("click", () => {
   fetch("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
 });
-$("btnPlayerReveal").addEventListener("click", () => {
-  if (!currentVideoPath) return;
-  fetch("/api/open-folder", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ filePath: currentVideoPath }),
-  });
-});
 $("btnReindex").addEventListener("click", async () => {
-  showToast("Обновляю базу карт danser-go в фоне...");
+  showToast("Обновляю базу карт danser-go в фоне…");
   await fetch("/api/reindex-db", { method: "POST" });
 });
 
-// Auto-updater UI
+// ============================================================
+// YAYTSE-STYLE AUTO-UPDATER UI (Bouncing Egg Overlay!)
+// ============================================================
 function applyUpdateState(st, showFeedback = false) {
   if (!st) return;
   if (st.currentVersion) $("appVersion").textContent = `v${st.currentVersion}`;
   const btnUp = $("btnUpdateNow");
   const btnChk = $("btnCheckUpdate");
+  const over = $("updOver");
+  const overBar = $("updOverBar");
 
-  if (st.status === "available") {
-    btnUp.classList.remove("hidden");
+  btnChk.classList.toggle("busy", st.status === "check");
+  btnChk.classList.toggle("new", st.status === "found");
+  btnChk.disabled = st.status === "check" || st.status === "load" || st.status === "ready";
+
+  if (st.status === "found") {
+    btnUp.hidden = false;
     btnUp.disabled = false;
-    btnUp.textContent = `⬇ Обновить до v${st.latestVersion}`;
-    if (showFeedback) showToast(`Доступна новая версия v${st.latestVersion}!`, 4500);
-  } else if (st.status === "downloading") {
-    btnUp.classList.remove("hidden");
-    btnUp.disabled = true;
-    btnUp.textContent = `Скачивание ${st.progress || 0}%...`;
-  } else if (st.status === "ready") {
-    btnUp.classList.remove("hidden");
-    btnUp.disabled = true;
-    btnUp.textContent = "Запуск установщика...";
-    showToast("Обновление скачано! Запускаю установщик...", 4000);
+    btnUp.textContent = `Обновить до v${st.ver}`;
+    over.hidden = true;
+    if (showFeedback) showToast(`Доступна версия v${st.ver}`, 4200);
+  } else if (st.status === "load" || st.status === "ready") {
+    btnUp.hidden = true;
+    over.hidden = false;
+    $("updOverTitle").textContent = st.status === "ready"
+      ? "Устанавливаю и перезапускаю…"
+      : `Обновляю до v${st.ver}…`;
+    if (st.status === "ready") {
+      $("updOverSub").textContent = "Почти готово, программа сейчас откроется сама";
+      overBar.classList.add("known");
+      overBar.style.setProperty("--p", "100%");
+    } else if (typeof st.progress === "number" && st.progress >= 0) {
+      $("updOverSub").textContent = `Скачивание с GitHub — ${st.progress}%`;
+      overBar.classList.add("known");
+      overBar.style.setProperty("--p", `${st.progress}%`);
+    } else {
+      $("updOverSub").textContent = "Подготовка обновления…";
+      overBar.classList.remove("known");
+    }
   } else {
-    btnUp.classList.add("hidden");
-    if (showFeedback && st.status === "up-to-date") {
+    btnUp.hidden = true;
+    over.hidden = true;
+    if (showFeedback && st.status === "fresh") {
       showToast(`Установлена последняя версия (v${st.currentVersion})`);
     } else if (showFeedback && st.status === "error") {
-      showToast(`Не удалось проверить обновления: ${st.error}`, 4500);
+      showToast(`Ошибка проверки: ${st.error || "нет связи"}`, 4200);
     }
   }
-  btnChk.disabled = st.status === "checking" || st.status === "downloading";
 }
 
 $("btnCheckUpdate").addEventListener("click", async () => {
+  $("btnCheckUpdate").classList.add("busy");
   $("btnCheckUpdate").disabled = true;
-  showToast("Проверяю обновления на GitHub...");
   const st = await fetch("/api/update/check", { method: "POST" }).then((r) => r.json());
   applyUpdateState(st, true);
 });
 
 $("btnUpdateNow").addEventListener("click", async () => {
   $("btnUpdateNow").disabled = true;
-  showToast("Скачиваю обновление с GitHub...");
   await fetch("/api/update/install", { method: "POST" });
 });
 
+// ============================================================
+// SINGLE UNIFIED RENDER PROGRESS & RESULT ACTIONS (NO AUTOPLAY!)
+// ============================================================
 $("btnToggleLog").addEventListener("click", () => {
   const log = $("renderLog");
-  const hidden = log.classList.toggle("hidden");
-  $("btnToggleLog").textContent = hidden ? "Показать лог" : "Скрыть лог";
+  log.hidden = !log.hidden;
+  $("btnToggleLog").textContent = log.hidden ? "Показать лог" : "Скрыть лог";
+});
+
+$("btnRevealDoneFile").addEventListener("click", () => {
+  if (!lastOutputPath) return;
+  fetch("/api/open-folder", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filePath: lastOutputPath }),
+  });
+});
+
+$("btnOpenDoneFile").addEventListener("click", () => {
+  if (!lastOutputPath) return;
+  fetch("/api/open-file", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filePath: lastOutputPath }),
+  });
 });
 
 function setRenderUI(status) {
   isRendering = status.state === "running";
   $("btnRender").disabled = isRendering || !selectedReplay;
-  $("btnRender").classList.toggle("hidden", isRendering);
-  $("btnCancel").classList.toggle("hidden", !isRendering);
+  $("btnRender").hidden = isRendering;
+  $("btnCancel").hidden = !isRendering;
+
+  const box = $("progressBox");
+  box.classList.remove("done", "error");
 
   if (status.state === "idle") {
-    $("progressBox").classList.add("hidden");
+    box.hidden = true;
     return;
   }
 
-  $("progressBox").classList.remove("hidden");
+  box.hidden = false;
+  if (status.state === "done") box.classList.add("done");
+  if (status.state === "error") box.classList.add("error");
+
   $("progressStage").textContent = status.stage || status.state;
   $("progressPct").textContent = `${status.progress || 0}%`;
   $("progressBar").style.width = `${status.progress || 0}%`;
-  $("progressSpeed").textContent = status.speed ? `Скорость: ${status.speed}` : "";
+  $("progressSpeed").textContent = status.speed ? `${status.speed}` : "";
+
+  if (status.state === "done" && status.outputPath) {
+    lastOutputPath = status.outputPath;
+    $("doneFileName").textContent = status.outputFile || "video.mp4";
+    $("doneActions").hidden = false;
+  } else {
+    $("doneActions").hidden = true;
+  }
 
   if (status.logs && status.logs.length) {
     $("renderLog").textContent = status.logs.join("\n");
@@ -710,13 +775,14 @@ $("btnRender").addEventListener("click", async () => {
   const options = collectOptions();
   options.outputName = selectedReplay.title;
   $("renderLog").textContent = "";
+  $("doneActions").hidden = true;
   const resp = await fetch("/api/render", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ replayPath: selectedReplay.filePath, options }),
   }).then((r) => r.json());
   if (resp.error) {
-    showToast(`Ошибка: ${resp.error}`, 5000);
+    showToast(`Ошибка: ${resp.error}`, 4500);
   } else {
     setRenderUI(resp);
   }
@@ -724,7 +790,7 @@ $("btnRender").addEventListener("click", async () => {
 
 $("btnCancel").addEventListener("click", async () => {
   await fetch("/api/render/cancel", { method: "POST" });
-  showToast("Отмена рендера...");
+  showToast("Отмена рендера…");
 });
 
 function connectSSE() {
@@ -736,39 +802,50 @@ function connectSSE() {
     $("progressStage").textContent = d.stage;
     $("progressPct").textContent = `${d.progress}%`;
     $("progressBar").style.width = `${d.progress}%`;
-    if (d.speed) $("progressSpeed").textContent = `Скорость: ${d.speed}`;
+    if (d.speed) $("progressSpeed").textContent = d.speed;
     if (d.log) {
       const logEl = $("renderLog");
       logEl.textContent += (logEl.textContent ? "\n" : "") + d.log;
       logEl.scrollTop = logEl.scrollHeight;
     }
   });
-  es.addEventListener("done", async (e) => {
+  es.addEventListener("done", (e) => {
     const d = JSON.parse(e.data);
     setRenderUI(d);
     if (d.state === "done") {
-      showToast(`Видео готово за ${d.elapsedSec || "?"}с!`, 4500);
-      await loadVideos(d.outputFile);
+      bounceEgg();
+      showToast(`Видео готово за ${d.elapsedSec || "?"}с`, 4500);
     } else if (d.state === "error") {
-      showToast("Ошибка рендера — открой лог для деталей", 5000);
-      $("renderLog").classList.remove("hidden");
+      showToast("Ошибка рендера — подробности в логе", 5000);
+      $("renderLog").hidden = false;
       $("btnToggleLog").textContent = "Скрыть лог";
     }
   });
-  es.addEventListener("db_reindexed", () => showToast("База карт обновлена!"));
+  es.addEventListener("db_reindexed", () => showToast("База карт обновлена"));
   es.addEventListener("update", (e) => applyUpdateState(JSON.parse(e.data), false));
 }
 
-// Init
+// ============================================================
+// INIT
+// ============================================================
 (async function init() {
+  initTheme();
+  initSidebar();
   bindPreviewInteractions();
+
   const info = await fetch("/api/info").then((r) => r.json());
   if (info.version) $("appVersion").textContent = `v${info.version}`;
-  if (info.update) applyUpdateState(info.update, false);
-  await loadSkins(info.preset?.skin);
+  if (info.defaultFallbackSkin) defaultFallbackSkin = info.defaultFallbackSkin;
+  if (info.update) {
+    applyUpdateState(info.update, false);
+    if (info.update.justUpdated) {
+      bounceEgg();
+      showToast(`Обновлено до v${info.version}`, 4500);
+    }
+  }
+  await loadSkins(info.preset?.skin, info.preset?.fallbackSkin);
   if (info.preset) applyPreset(info.preset);
   await loadReplays();
-  await loadVideos();
   if (info.status) setRenderUI(info.status);
   updateStaticIndicators();
   connectSSE();

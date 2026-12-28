@@ -1,353 +1,469 @@
-<!DOCTYPE html>
-<html lang="ru">
+<!doctype html>
+<html lang="ru" data-theme="dark">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>o!rdr Local Studio — osu! Replay Renderer</title>
+  <title>o!rdr Local Studio</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Bar -->
+    <!-- Top Bar (Monochrome YaytsePlayer / Yaytsatube style) -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-logo">o!</div>
-        <div>
-          <div class="brand-title">o!rdr <span class="accent">Local Studio</span> <span id="appVersion" class="ver-badge">v1.2.0</span></div>
-          <div class="brand-sub">danser-go 0.12.1 &middot; RTX 3070 NVENC &middot; без очередей и лимитов</div>
+      <div class="topbar-left">
+        <button id="btnToggleSidebar" class="icon-btn" type="button" title="Свернуть / развернуть список реплеев" aria-pressed="false">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/>
+            <line x1="7.5" y1="3.5" x2="7.5" y2="16.5"/>
+          </svg>
+        </button>
+
+        <button id="brandEgg" class="brand-egg" type="button" title="o!rdr Local Studio">
+          <svg viewBox="0 0 40 48" fill="none">
+            <path class="egg-shell" d="M20 3C11.2 3 5 17.6 5 28.4C5 38.2 11.4 45 20 45C28.6 45 35 38.2 35 28.4C35 17.6 28.8 3 20 3Z"/>
+            <path class="egg-play" d="M16.5 20.2L26.2 26.2L16.5 32.2V20.2Z"/>
+          </svg>
+        </button>
+
+        <div class="brand-text">
+          <div class="brand-row">
+            <span class="brand-name">o!rdr Local Studio</span>
+            <span id="appVersion" class="ver-pill">v2.0.0</span>
+          </div>
+          <span class="brand-sub">danser-go &middot; NVENC &middot; локальный рендер</span>
         </div>
       </div>
-      <div class="topbar-actions">
-        <button id="btnUpdateNow" class="btn btn-update hidden">&#11015; Обновить</button>
-        <button id="btnCheckUpdate" class="btn btn-ghost" title="Проверить обновления на GitHub">
-          &#10549; Обновления
+
+      <div class="topbar-right">
+        <button id="btnUpdateNow" class="chip primary" type="button" hidden>Обновить</button>
+        <button id="btnCheckUpdate" class="chip" type="button" title="Проверить обновления на GitHub">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/>
+            <path d="M12.5 1.8v2.6H9.9"/>
+          </svg>
+          <span>Обновления</span>
         </button>
-        <button id="btnReindex" class="btn btn-ghost" title="Пересканировать новые карты из osu! Songs">
-          &#8635; Обновить базу карт
+        <button id="btnReindex" class="chip" type="button" title="Пересканировать новые карты из osu! Songs">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="8" cy="4" rx="5.2" ry="2.1"/>
+            <path d="M2.8 4v4c0 1.16 2.33 2.1 5.2 2.1s5.2-.94 5.2-2.1V4"/>
+            <path d="M2.8 8v4c0 1.16 2.33 2.1 5.2 2.1s5.2-.94 5.2-2.1V8"/>
+          </svg>
+          <span>База карт</span>
         </button>
-        <button id="btnOpenRenders" class="btn btn-ghost">
-          &#128193; Папка с видео
+        <button id="btnOpenRenders" class="chip" type="button" title="Открыть папку с готовыми видео">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.2 4.3A1.3 1.3 0 0 1 3.5 3h3l1.3 1.5h4.7a1.3 1.3 0 0 1 1.3 1.3v6a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3V4.3Z"/>
+          </svg>
+          <span>Папка с видео</span>
+        </button>
+        <button id="btnTheme" class="icon-btn" type="button" title="Сменить тему (тёмная / светлая)">
+          <svg id="icoMoon" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.8 10.6A6.2 6.2 0 0 1 7.4 3.2a6.2 6.2 0 1 0 7.4 7.4Z"/>
+          </svg>
+          <svg id="icoSun" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <circle cx="9" cy="9" r="3.2"/>
+            <path d="M9 2v1.6M9 14.4V16M2 9h1.6M14.4 9H16M4.05 4.05l1.13 1.13M12.82 12.82l1.13 1.13M13.95 4.05l-1.13 1.13M5.18 12.82l-1.13 1.13"/>
+          </svg>
         </button>
       </div>
     </header>
 
-    <!-- Main 3-column layout -->
-    <main class="main-grid">
-      <!-- Left column: Replay picker & Drag-n-drop -->
-      <section class="panel replay-panel">
-        <div class="panel-header">
-          <h2>1. Выбери реплей (.osr)</h2>
-          <button id="btnRefreshReplays" class="btn-icon" title="Обновить список">&#8635;</button>
-        </div>
+    <!-- Workspace: Collapsible Replay Sidebar + Spacious 2-Column Studio -->
+    <div class="workspace">
+      <!-- Left Collapsible Sidebar: Replays -->
+      <aside id="replaySidebar" class="replay-sidebar">
+        <div class="sidebar-inner">
+          <div class="sidebar-head">
+            <div class="sidebar-title">
+              <span>Реплеи</span>
+              <span id="replayCount" class="count-pill">0</span>
+            </div>
+            <div class="sidebar-head-btns">
+              <button id="btnRefreshReplays" class="icon-btn sm" type="button" title="Обновить список реплеев">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M13.3 8a5.3 5.3 0 1 1-1.4-3.6"/>
+                  <path d="M12.3 2v2.7H9.6"/>
+                </svg>
+              </button>
+              <button id="btnCollapseSidebar" class="icon-btn sm" type="button" title="Свернуть список">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 3.5L5.5 8l4.5 4.5"/>
+                </svg>
+              </button>
+            </div>
+          </div>
 
-        <div id="dropZone" class="drop-zone">
-          <div class="drop-icon">&#128229;</div>
-          <div class="drop-text">Перетащи <strong>.osr</strong> сюда или нажми для выбора</div>
+          <button id="dropZone" class="drop-btn" type="button">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 10.5V2.8"/>
+              <path d="M5 5.6L8 2.6l3 3"/>
+              <path d="M2.8 10.6v1.6a1.3 1.3 0 0 0 1.3 1.3h7.8a1.3 1.3 0 0 0 1.3-1.3v-1.6"/>
+            </svg>
+            <span>Выбрать или перетащить <b>.osr</b></span>
+          </button>
           <input id="fileInputOsr" type="file" accept=".osr" hidden />
-        </div>
 
-        <div class="search-row">
-          <input id="replaySearch" type="text" class="input" placeholder="Поиск по карте, игроку, модам..." />
-        </div>
-
-        <div id="replayList" class="replay-list">
-          <div class="empty-state">Загрузка реплеев...</div>
-        </div>
-      </section>
-
-      <!-- Center column: Settings + Real Danser 16:9 Frame Preview + Render button -->
-      <section class="panel settings-panel">
-        <div class="selected-banner" id="selectedBanner">
-          <div class="selected-empty">Выбери реплей слева или перетащи .osr файл</div>
-        </div>
-
-        <!-- Tabs -->
-        <div class="tabs">
-          <button class="tab active" data-tab="video">Видео &amp; GPU</button>
-          <button class="tab" data-tab="skin">Скин &amp; Фон</button>
-          <button class="tab" data-tab="hud">HUD &amp; o!rdr</button>
-          <button class="tab" data-tab="audio">Аудио &amp; Клип</button>
-        </div>
-
-        <div class="settings-body">
-          <!-- Tab: Video -->
-          <div class="tab-content active" id="tab-video">
-            <div class="form-grid">
-              <div class="field" data-zone="specs">
-                <label>Разрешение</label>
-                <select id="optResolution" class="input">
-                  <option value="1280x720">1280 &times; 720 (720p)</option>
-                  <option value="1920x1080" selected>1920 &times; 1080 (1080p Full HD)</option>
-                  <option value="2560x1440">2560 &times; 1440 (1440p 2K)</option>
-                </select>
-              </div>
-              <div class="field" data-zone="specs">
-                <label>Кадры в секунду (FPS)</label>
-                <select id="optFps" class="input">
-                  <option value="60" selected>60 FPS</option>
-                  <option value="120">120 FPS</option>
-                </select>
-              </div>
-              <div class="field" data-zone="specs">
-                <label>Кодировщик</label>
-                <select id="optEncoder" class="input">
-                  <option value="h264_nvenc" selected>NVIDIA NVENC H.264 (RTX 3070 — быстро)</option>
-                  <option value="hevc_nvenc">NVIDIA NVENC H.265 / HEVC</option>
-                  <option value="libx264">CPU x264 (чуть выше сжатие)</option>
-                </select>
-              </div>
-              <div class="field" data-zone="specs">
-                <label>Качество CQ/CRF: <span id="valQuality">19</span> <small>(меньше = чётче)</small></label>
-                <input id="optQuality" type="range" min="14" max="28" value="19" />
-              </div>
-            </div>
-
-            <div class="divider"></div>
-            <div class="toggle-grid">
-              <label class="toggle" data-zone="playfield">
-                <input id="optMotionBlur" type="checkbox" />
-                <span>Motion Blur (плавное размытие)</span>
-              </label>
-              <label class="toggle" data-zone="timeline">
-                <input id="optSkipIntro" type="checkbox" checked />
-                <span>Пропустить интро (Skip Intro)</span>
-              </label>
-              <label class="toggle" data-zone="specs">
-                <input id="optShowResults" type="checkbox" checked />
-                <span>Экран результатов в конце</span>
-              </label>
-              <label class="toggle" data-zone="hp">
-                <input id="optIgnoreFails" type="checkbox" />
-                <span>Игнорировать фейлы в реплее</span>
-              </label>
-            </div>
-
-            <div id="mbSettings" class="form-grid hidden" style="margin-top: 10px;">
-              <div class="field">
-                <label>MB Oversample: <span id="valMbMult">8</span>x</label>
-                <input id="optMbMult" type="range" min="4" max="16" step="2" value="8" />
-              </div>
-              <div class="field">
-                <label>MB Blend Frames: <span id="valMbBlend">12</span></label>
-                <input id="optMbBlend" type="range" min="4" max="24" step="2" value="12" />
-              </div>
-            </div>
+          <div class="search-wrap">
+            <input id="replaySearch" type="text" class="field-input" placeholder="Поиск карты, игрока, модов…" />
           </div>
 
-          <!-- Tab: Skin & Background -->
-          <div class="tab-content" id="tab-skin">
-            <div class="field">
-              <label>Скин (из osu!\Skins)</label>
-              <div class="skin-row">
-                <input id="skinSearch" type="text" class="input" placeholder="Фильтр скинов..." style="max-width: 170px;" />
-                <select id="optSkin" class="input"></select>
-                <button id="btnImportOsk" class="btn btn-secondary" title="Импортировать .osk">+ .osk</button>
-                <input id="fileInputOsk" type="file" accept=".osk" hidden />
-              </div>
-            </div>
+          <div id="replayList" class="replay-list">
+            <div class="empty-state">Загрузка реплеев…</div>
+          </div>
+        </div>
+      </aside>
 
-            <div id="lazerOskBar" class="osk-quick-bar hidden"></div>
-
-            <div class="form-grid-3" style="margin-top: 10px;">
-              <div class="field" data-zone="full">
-                <label>Затемнение (Dim): <span id="valBgDim">90</span>%</label>
-                <input id="optBgDim" type="range" min="0" max="100" value="90" />
-              </div>
-              <div class="field" data-zone="full">
-                <label>Размытие (Blur): <span id="valBgBlur">0</span>%</label>
-                <input id="optBgBlur" type="range" min="0" max="100" value="0" />
-              </div>
-              <div class="field" data-zone="playfield">
-                <label>Курсор: <span id="valCursorScale">1.00</span>x</label>
-                <input id="optCursorScale" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
-              </div>
-            </div>
-
-            <div class="divider"></div>
-            <div class="toggle-grid">
-              <label class="toggle" data-zone="playfield"><input id="optUseSkinCursor" type="checkbox" checked /><span>Курсор из скина</span></label>
-              <label class="toggle" data-zone="playfield"><input id="optUseSkinColors" type="checkbox" checked /><span>Цвета из скина</span></label>
-              <label class="toggle" data-zone="playfield"><input id="optUseBeatmapColors" type="checkbox" /><span>Цвета карты</span></label>
-              <label class="toggle" data-zone="playfield"><input id="optSnakingIn" type="checkbox" checked /><span>Snaking Sliders</span></label>
-              <label class="toggle" data-zone="full"><input id="optShowStoryboard" type="checkbox" /><span>Сториборд</span></label>
-              <label class="toggle" data-zone="full"><input id="optShowVideo" type="checkbox" /><span>Видео карты</span></label>
-              <label class="toggle" data-zone="playfield"><input id="optCursorRipples" type="checkbox" /><span>Cursor Ripples</span></label>
-              <label class="toggle" data-zone="playfield"><input id="optShowHitLighting" type="checkbox" /><span>Hit Lighting</span></label>
-            </div>
+      <!-- Main Studio Area (No right "Готовые видео" panel!) -->
+      <main class="studio-main">
+        <!-- Column 1: Full-Height Settings Card (Zero cramped scrolling!) -->
+        <section class="card settings-card">
+          <div id="selectedBanner" class="selected-banner">
+            <div class="selected-empty">Выбери реплей слева или перетащи файл .osr в окно</div>
           </div>
 
-          <!-- Tab: HUD & Overlays -->
-          <div class="tab-content" id="tab-hud">
-            <div class="toggle-grid">
-              <label class="toggle" data-zone="full"><input id="optShowHud" type="checkbox" checked /><span><strong>Показывать HUD</strong></span></label>
-              <label class="toggle" data-zone="pp"><input id="optShowPP" type="checkbox" checked /><span>PP-счётчик</span></label>
-              <label class="toggle" data-zone="pp"><input id="optShowFcPP" type="checkbox" checked /><span>PP если FC (без миссов)</span></label>
-              <label class="toggle" data-zone="bpm"><input id="optShowTapBpm" type="checkbox" checked /><span>BPM нажатий (у клавиш)</span></label>
-              <label class="toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span>Счётчик 100 / 50 / Miss</span></label>
-              <label class="toggle" data-zone="hitCounter"><input id="optShowSliderBreaks" type="checkbox" checked /><span>Счётчик SliderBreaks</span></label>
-              <label class="toggle" data-zone="ur"><input id="optShowUR" type="checkbox" checked /><span>Unstable Rate (UR)</span></label>
-              <label class="toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span>Hit Error Bar</span></label>
-              <label class="toggle" data-zone="aimError"><input id="optShowAimError" type="checkbox" /><span>Aim Error Meter</span></label>
-              <label class="toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span>График сложности (Strain)</span></label>
-              <label class="toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span>Нажатия клавиш (K1/K2)</span></label>
-              <label class="toggle" data-zone="score"><input id="optShowScore" type="checkbox" checked /><span>Счёт и точность</span></label>
-              <label class="toggle" data-zone="combo"><input id="optShowCombo" type="checkbox" checked /><span>Комбо</span></label>
-              <label class="toggle" data-zone="hp"><input id="optShowHpBar" type="checkbox" checked /><span>Полоса HP</span></label>
-              <label class="toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span>Иконки модов (со скина)</span></label>
-              <label class="toggle" data-zone="playfield"><input id="optShowBoundaries" type="checkbox" checked /><span>Рамка игрового поля</span></label>
-              <label class="toggle" data-zone="scoreboard"><input id="optShowScoreboard" type="checkbox" /><span>Таблица очков (Scoreboard)</span></label>
-              <label class="toggle" data-zone="score"><input id="optClassicScore" type="checkbox" /><span>Classic Score</span></label>
-            </div>
+          <div class="seg" role="tablist">
+            <button type="button" class="tab" data-tab="video" aria-pressed="true">Видео &amp; GPU</button>
+            <button type="button" class="tab" data-tab="skin" aria-pressed="false">Скин &amp; Фон</button>
+            <button type="button" class="tab" data-tab="hud" aria-pressed="false">HUD &amp; o!rdr</button>
+            <button type="button" class="tab" data-tab="audio" aria-pressed="false">Аудио &amp; Клип</button>
           </div>
 
-          <!-- Tab: Audio & Clip Trim -->
-          <div class="tab-content" id="tab-audio">
-            <div class="form-grid">
-              <div class="field" data-zone="audio">
-                <label>Общая громкость: <span id="valVolGlobal">70</span>%</label>
-                <input id="optVolGlobal" type="range" min="0" max="100" value="70" />
+          <div class="settings-body">
+            <!-- Tab: Video & GPU -->
+            <div class="tab-content active" id="tab-video">
+              <div class="form-grid-2">
+                <div class="ctrl" data-zone="specs">
+                  <label for="optResolution">Разрешение</label>
+                  <select id="optResolution" class="field-input">
+                    <option value="1280x720">1280 &times; 720 (720p)</option>
+                    <option value="1920x1080" selected>1920 &times; 1080 (Full HD)</option>
+                    <option value="2560x1440">2560 &times; 1440 (2K QHD)</option>
+                  </select>
+                </div>
+
+                <div class="ctrl" data-zone="specs">
+                  <label for="optFps">Частота кадров</label>
+                  <select id="optFps" class="field-input">
+                    <option value="60" selected>60 FPS</option>
+                    <option value="120">120 FPS</option>
+                  </select>
+                </div>
+
+                <div class="ctrl" data-zone="specs">
+                  <label for="optEncoder">Кодировщик</label>
+                  <select id="optEncoder" class="field-input">
+                    <option value="h264_nvenc" selected>NVIDIA NVENC H.264 (быстро)</option>
+                    <option value="hevc_nvenc">NVIDIA NVENC H.265 / HEVC</option>
+                    <option value="libx264">CPU x264 (чуть выше сжатие)</option>
+                  </select>
+                </div>
+
+                <div class="ctrl" data-zone="specs">
+                  <div class="ctrl-head">
+                    <label for="optQuality">Качество CQ / CRF</label>
+                    <span class="mono-val"><b id="valQuality">19</b> <small>меньше = чётче</small></span>
+                  </div>
+                  <input id="optQuality" class="slider" type="range" min="14" max="28" value="19" />
+                </div>
               </div>
-              <div class="field" data-zone="audio">
-                <label>Музыка: <span id="valVolMusic">70</span>%</label>
-                <input id="optVolMusic" type="range" min="0" max="100" value="70" />
-              </div>
-              <div class="field" data-zone="audio">
-                <label>Хитсаунды: <span id="valVolHit">80</span>%</label>
-                <input id="optVolHit" type="range" min="0" max="100" value="80" />
-              </div>
-              <div class="field" data-zone="audio" style="display:flex; align-items:flex-end;">
-                <label class="toggle">
-                  <input id="optIgnoreBeatmapHitsounds" type="checkbox" />
-                  <span>Игнорировать хитсаунды карты</span>
+
+              <div class="sep"></div>
+
+              <div class="toggle-grid">
+                <label class="egg-toggle" data-zone="playfield">
+                  <input id="optMotionBlur" type="checkbox" />
+                  <span class="sq"></span>
+                  <span>Motion Blur (размытие движения)</span>
+                </label>
+                <label class="egg-toggle" data-zone="timeline">
+                  <input id="optSkipIntro" type="checkbox" checked />
+                  <span class="sq"></span>
+                  <span>Пропустить интро (Skip Intro)</span>
+                </label>
+                <label class="egg-toggle" data-zone="specs">
+                  <input id="optShowResults" type="checkbox" checked />
+                  <span class="sq"></span>
+                  <span>Экран результатов в конце</span>
+                </label>
+                <label class="egg-toggle" data-zone="hp">
+                  <input id="optIgnoreFails" type="checkbox" />
+                  <span class="sq"></span>
+                  <span>Игнорировать фейлы в реплее</span>
                 </label>
               </div>
-            </div>
 
-            <div class="divider"></div>
-            <h3 class="sub-heading">Обрезка клипа (опционально — оставь пустым для всей карты)</h3>
-            <div class="form-grid">
-              <div class="field" data-zone="timeline">
-                <label>Начало (секунды)</label>
-                <input id="optStartSec" type="number" min="0" step="1" class="input" placeholder="например, 45" />
-              </div>
-              <div class="field" data-zone="timeline">
-                <label>Конец (секунды)</label>
-                <input id="optEndSec" type="number" min="0" step="1" class="input" placeholder="например, 80" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- REAL DANSER 16:9 PREVIEW -->
-        <div class="preview-section">
-          <div class="preview-bar">
-            <div class="preview-bar-left">
-              <span id="pvDot" class="pv-title-dot"></span>
-              <span class="pv-title-text">Реальный кадр danser</span>
-              <span id="pvSpecPills" class="pv-specs"></span>
-            </div>
-            <div class="preview-bar-right">
-              <div class="pv-time-ctrl" title="Момент карты для превью (в секундах)">
-                <button id="btnPvPrev" class="pv-step-btn" type="button">&minus;15с</button>
-                <input id="pvTimeSec" type="number" min="1" max="999" value="45" class="pv-time-input" />
-                <span class="pv-time-unit">с</span>
-                <button id="btnPvNext" class="pv-step-btn" type="button">+15с</button>
-                <button id="btnPvRefresh" class="pv-step-btn" type="button" title="Обновить кадр сейчас">&#8635;</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="preview-stage-wrap">
-            <div id="pvStage" class="preview-stage">
-              <img id="pvRealImg" class="pv-real-img hidden" alt="Реальный кадр рендера" />
-              <div id="pvPlaceholder" class="pv-placeholder">
-                <div class="pv-spinner"></div>
-                <span id="pvPlaceholderText">Выбери реплей для реального превью...</span>
-              </div>
-
-              <!-- Subtle corner badge while refreshing new frame -->
-              <div id="pvLoadingBadge" class="pv-loading-badge hidden">
-                <span class="pv-mini-spin"></span> Обновление кадра...
-              </div>
-
-              <!-- Subtle hover zone callout (ONLY shown when hovering a setting!) -->
-              <div id="pvZoneBox" class="pv-zone-box hidden">
-                <span id="pvZoneLabel" class="pv-zone-label"></span>
-              </div>
-            </div>
-
-            <!-- Compact Audio & Clip Timeline Strip -->
-            <div id="pvBottomStrip" class="pv-bottom-strip">
-              <div id="pvAudioBox" class="pv-strip-group">
-                <span class="pv-strip-lbl">&#128266; Аудио</span>
-                <div class="pv-vol-pill">Общ <div class="pv-mini-meter"><div id="pvMeterGlobal"></div></div></div>
-                <div class="pv-vol-pill">Муз <div class="pv-mini-meter"><div id="pvMeterMusic"></div></div></div>
-                <div class="pv-vol-pill">Хит <div class="pv-mini-meter"><div id="pvMeterHit"></div></div></div>
-                <span id="pvNoBmHit" class="pv-chip hidden">Без хитсаундов карты</span>
-              </div>
-              <div id="pvTimelineBox" class="pv-strip-group pv-timeline-group">
-                <span class="pv-strip-lbl">&#9986; Клип</span>
-                <div class="pv-timeline-track">
-                  <div id="pvSkipZone" class="pv-skip-zone" title="Пропуск интро"></div>
-                  <div id="pvClipRange" class="pv-clip-range"></div>
+              <div id="mbSettings" class="form-grid-2 sub-panel" hidden>
+                <div class="ctrl">
+                  <div class="ctrl-head">
+                    <label for="optMbMult">MB Oversample</label>
+                    <span class="mono-val"><b id="valMbMult">8</b>x</span>
+                  </div>
+                  <input id="optMbMult" class="slider" type="range" min="4" max="16" step="2" value="8" />
                 </div>
-                <span id="pvClipLabel" class="pv-clip-label">Вся карта</span>
+                <div class="ctrl">
+                  <div class="ctrl-head">
+                    <label for="optMbBlend">MB Blend Frames</label>
+                    <span class="mono-val"><b id="valMbBlend">12</b></span>
+                  </div>
+                  <input id="optMbBlend" class="slider" type="range" min="4" max="24" step="2" value="12" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab: Skin & Background -->
+            <div class="tab-content" id="tab-skin">
+              <div class="ctrl">
+                <label for="optSkin">Основной скин (osu!\Skins)</label>
+                <div class="skin-row">
+                  <input id="skinSearch" type="text" class="field-input skin-filter" placeholder="Фильтр…" />
+                  <select id="optSkin" class="field-input"></select>
+                  <button id="btnImportOsk" class="chip" type="button" title="Импортировать .osk">+ .osk</button>
+                  <input id="fileInputOsk" type="file" accept=".osk" hidden />
+                </div>
+              </div>
+
+              <div id="lazerOskBar" class="osk-bar" hidden></div>
+
+              <div class="ctrl" data-zone="mods" style="margin-top: 10px;">
+                <label for="optFallbackSkin">Запасной скин для недостающих иконок модов и рангов</label>
+                <select id="optFallbackSkin" class="field-input"></select>
+              </div>
+
+              <div class="form-grid-3" style="margin-top: 12px;">
+                <div class="ctrl" data-zone="full">
+                  <div class="ctrl-head">
+                    <label for="optBgDim">Затемнение</label>
+                    <span class="mono-val"><b id="valBgDim">90</b>%</span>
+                  </div>
+                  <input id="optBgDim" class="slider" type="range" min="0" max="100" value="90" />
+                </div>
+
+                <div class="ctrl" data-zone="full">
+                  <div class="ctrl-head">
+                    <label for="optBgBlur">Размытие</label>
+                    <span class="mono-val"><b id="valBgBlur">0</b>%</span>
+                  </div>
+                  <input id="optBgBlur" class="slider" type="range" min="0" max="100" value="0" />
+                </div>
+
+                <div class="ctrl" data-zone="playfield">
+                  <div class="ctrl-head">
+                    <label for="optCursorScale">Курсор</label>
+                    <span class="mono-val"><b id="valCursorScale">1.00</b>x</span>
+                  </div>
+                  <input id="optCursorScale" class="slider" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
+                </div>
+              </div>
+
+              <div class="sep"></div>
+
+              <div class="toggle-grid">
+                <label class="egg-toggle" data-zone="playfield"><input id="optUseSkinCursor" type="checkbox" checked /><span class="sq"></span><span>Курсор из скина</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optUseSkinColors" type="checkbox" checked /><span class="sq"></span><span>Цвета из скина</span></label>
+                <label class="egg-toggle" data-zone="full"><input id="optBgParallax" type="checkbox" /><span class="sq"></span><span>Параллакс фона от курсора</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optSnakingIn" type="checkbox" checked /><span class="sq"></span><span>Snaking Sliders</span></label>
+                <label class="egg-toggle" data-zone="full"><input id="optShowStoryboard" type="checkbox" /><span class="sq"></span><span>Сториборд</span></label>
+                <label class="egg-toggle" data-zone="full"><input id="optShowVideo" type="checkbox" /><span class="sq"></span><span>Видео карты</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optUseBeatmapColors" type="checkbox" /><span class="sq"></span><span>Цвета карты</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optCursorRipples" type="checkbox" /><span class="sq"></span><span>Cursor Ripples</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optShowHitLighting" type="checkbox" /><span class="sq"></span><span>Hit Lighting</span></label>
+              </div>
+            </div>
+
+            <!-- Tab: HUD & o!rdr -->
+            <div class="tab-content" id="tab-hud">
+              <div class="toggle-grid">
+                <label class="egg-toggle" data-zone="full"><input id="optShowHud" type="checkbox" checked /><span class="sq"></span><span><b>Показывать HUD</b></span></label>
+                <label class="egg-toggle" data-zone="pp"><input id="optShowPP" type="checkbox" checked /><span class="sq"></span><span>PP-счётчик</span></label>
+                <label class="egg-toggle" data-zone="pp"><input id="optShowFcPP" type="checkbox" checked /><span class="sq"></span><span>PP если FC (без миссов)</span></label>
+                <label class="egg-toggle" data-zone="bpm"><input id="optShowTapBpm" type="checkbox" checked /><span class="sq"></span><span>BPM нажатий (у клавиш)</span></label>
+                <label class="egg-toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span class="sq"></span><span>Счётчик 100 / 50 / Miss</span></label>
+                <label class="egg-toggle" data-zone="hitCounter"><input id="optShowSliderBreaks" type="checkbox" checked /><span class="sq"></span><span>Счётчик SliderBreaks</span></label>
+                <label class="egg-toggle" data-zone="ur"><input id="optShowUR" type="checkbox" checked /><span class="sq"></span><span>Unstable Rate (UR)</span></label>
+                <label class="egg-toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span class="sq"></span><span>Hit Error Bar</span></label>
+                <label class="egg-toggle" data-zone="aimError"><input id="optShowAimError" type="checkbox" /><span class="sq"></span><span>Aim Error Meter</span></label>
+                <label class="egg-toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span class="sq"></span><span>График сложности (Strain)</span></label>
+                <label class="egg-toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span class="sq"></span><span>Нажатия клавиш (K1/K2)</span></label>
+                <label class="egg-toggle" data-zone="score"><input id="optShowScore" type="checkbox" checked /><span class="sq"></span><span>Счёт и точность</span></label>
+                <label class="egg-toggle" data-zone="combo"><input id="optShowCombo" type="checkbox" checked /><span class="sq"></span><span>Комбо</span></label>
+                <label class="egg-toggle" data-zone="hp"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP</span></label>
+                <label class="egg-toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span class="sq"></span><span>Иконки модов (со скина)</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optShowBoundaries" type="checkbox" checked /><span class="sq"></span><span>Рамка игрового поля</span></label>
+                <label class="egg-toggle" data-zone="scoreboard"><input id="optShowScoreboard" type="checkbox" /><span class="sq"></span><span>Таблица очков (Scoreboard)</span></label>
+                <label class="egg-toggle" data-zone="score"><input id="optClassicScore" type="checkbox" /><span class="sq"></span><span>Classic Score</span></label>
+              </div>
+            </div>
+
+            <!-- Tab: Audio & Clip Trim -->
+            <div class="tab-content" id="tab-audio">
+              <div class="form-grid-2">
+                <div class="ctrl" data-zone="audio">
+                  <div class="ctrl-head">
+                    <label for="optVolGlobal">Общая громкость</label>
+                    <span class="mono-val"><b id="valVolGlobal">70</b>%</span>
+                  </div>
+                  <input id="optVolGlobal" class="slider" type="range" min="0" max="100" value="70" />
+                </div>
+
+                <div class="ctrl" data-zone="audio">
+                  <div class="ctrl-head">
+                    <label for="optVolMusic">Музыка</label>
+                    <span class="mono-val"><b id="valVolMusic">70</b>%</span>
+                  </div>
+                  <input id="optVolMusic" class="slider" type="range" min="0" max="100" value="70" />
+                </div>
+
+                <div class="ctrl" data-zone="audio">
+                  <div class="ctrl-head">
+                    <label for="optVolHit">Хитсаунды</label>
+                    <span class="mono-val"><b id="valVolHit">80</b>%</span>
+                  </div>
+                  <input id="optVolHit" class="slider" type="range" min="0" max="100" value="80" />
+                </div>
+
+                <div class="ctrl ctrl-bottom" data-zone="audio">
+                  <label class="egg-toggle">
+                    <input id="optIgnoreBeatmapHitsounds" type="checkbox" />
+                    <span class="sq"></span>
+                    <span>Игнорировать хитсаунды карты</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="sep"></div>
+
+              <div class="sub-label">Обрезка клипа (оставь пустым для всей карты)</div>
+              <div class="form-grid-2">
+                <div class="ctrl" data-zone="timeline">
+                  <label for="optStartSec">Начало (секунды)</label>
+                  <input id="optStartSec" type="number" min="0" step="1" class="field-input" placeholder="например, 45" />
+                </div>
+                <div class="ctrl" data-zone="timeline">
+                  <label for="optEndSec">Конец (секунды)</label>
+                  <input id="optEndSec" type="number" min="0" step="1" class="field-input" placeholder="например, 80" />
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <!-- Render CTA & Progress -->
-        <div class="render-footer">
-          <div id="progressBox" class="progress-box hidden">
-            <div class="progress-top">
-              <span id="progressStage">Рендеринг...</span>
-              <span id="progressPct">0%</span>
+        <!-- Column 2: Spacious 16:9 Real Danser Preview + Unified Render Action -->
+        <section class="right-col">
+          <div class="card preview-card">
+            <div class="preview-head">
+              <div class="preview-head-left">
+                <span id="pvDot" class="pv-dot"></span>
+                <span class="preview-title">Превью кадра</span>
+                <div id="pvSpecPills" class="spec-pills"></div>
+              </div>
+              <div class="pv-time" title="Момент карты для превью">
+                <button id="btnPvPrev" class="pv-btn" type="button">&minus;15с</button>
+                <input id="pvTimeSec" type="number" min="1" max="999" value="45" class="pv-input" />
+                <span class="pv-unit">с</span>
+                <button id="btnPvNext" class="pv-btn" type="button">+15с</button>
+                <button id="btnPvRefresh" class="pv-btn" type="button" title="Обновить кадр сейчас">&#8635;</button>
+              </div>
             </div>
-            <div class="progress-track">
-              <div id="progressBar" class="progress-fill" style="width: 0%;"></div>
+
+            <div id="pvStage" class="preview-stage">
+              <img id="pvRealImg" class="pv-real-img" alt="Превью кадра danser" hidden />
+              <div id="pvPlaceholder" class="pv-placeholder">
+                <div class="spinner"></div>
+                <span id="pvPlaceholderText">Выбери реплей для реального превью…</span>
+              </div>
+
+              <div id="pvLoadingBadge" class="pv-badge" hidden>
+                <span class="mini-spin"></span>
+                <span>Обновление кадра…</span>
+              </div>
+
+              <div id="pvZoneBox" class="pv-zone" hidden>
+                <span id="pvZoneLabel" class="pv-zone-lbl"></span>
+              </div>
             </div>
-            <div class="progress-meta">
-              <span id="progressSpeed"></span>
-              <button id="btnToggleLog" class="link-btn">Показать лог</button>
+
+            <div class="pv-strip">
+              <div id="pvAudioBox" class="pv-strip-item">
+                <span class="pv-strip-lbl">Аудио</span>
+                <div class="pv-meter-pill">Общ <span class="pv-meter"><i id="pvMeterGlobal"></i></span></div>
+                <div class="pv-meter-pill">Муз <span class="pv-meter"><i id="pvMeterMusic"></i></span></div>
+                <div class="pv-meter-pill">Хит <span class="pv-meter"><i id="pvMeterHit"></i></span></div>
+                <span id="pvNoBmHit" class="pv-mini-tag" hidden>без хитс. карты</span>
+              </div>
+              <div id="pvTimelineBox" class="pv-strip-item pv-timeline-item">
+                <span class="pv-strip-lbl">Клип</span>
+                <div class="pv-tl-track">
+                  <div id="pvSkipZone" class="pv-tl-skip"></div>
+                  <div id="pvClipRange" class="pv-tl-range"></div>
+                </div>
+                <span id="pvClipLabel" class="pv-tl-lbl">Вся карта</span>
+              </div>
             </div>
-            <pre id="renderLog" class="render-log hidden"></pre>
           </div>
 
-          <div class="render-actions">
-            <button id="btnRender" class="btn btn-primary btn-lg" disabled>
-              &#9654; Отрендерить видео
-            </button>
-            <button id="btnCancel" class="btn btn-danger btn-lg hidden">
-              &#10006; Отменить
-            </button>
+          <!-- Render CTA + Single Unified Progress Bar + Result Actions (NO Autoplay!) -->
+          <div class="card render-card">
+            <div id="progressBox" class="progress-box" hidden>
+              <div class="progress-top">
+                <span id="progressStage" class="progress-stage">Подготовка…</span>
+                <div class="progress-right">
+                  <span id="progressSpeed" class="progress-speed"></span>
+                  <span id="progressPct" class="progress-pct">0%</span>
+                </div>
+              </div>
+              <div class="bar"><i id="progressBar"></i></div>
+              <div class="progress-foot">
+                <div id="doneActions" class="done-actions" hidden>
+                  <span id="doneFileName" class="done-name"></span>
+                  <button id="btnOpenDoneFile" class="chip sm primary" type="button">Открыть видео</button>
+                  <button id="btnRevealDoneFile" class="chip sm" type="button">Показать в папке</button>
+                </div>
+                <button id="btnToggleLog" class="link-btn" type="button">Показать лог</button>
+              </div>
+              <pre id="renderLog" class="render-log" hidden></pre>
+            </div>
+
+            <div class="render-actions">
+              <button id="btnRender" class="act primary" type="button" disabled>
+                <svg viewBox="0 0 14 14" fill="currentColor">
+                  <path d="M3.2 2.2L11.8 7L3.2 11.8V2.2Z"/>
+                </svg>
+                <span>Отрендерить видео</span>
+              </button>
+              <button id="btnCancel" class="act" type="button" hidden>
+                <span>Отменить рендер</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <!-- Right column: Rendered Videos & Built-in Player -->
-      <section class="panel videos-panel">
-        <div class="panel-header">
-          <h2>Готовые видео</h2>
-          <span id="videoCount" class="badge">0</span>
-        </div>
-
-        <div id="playerWrap" class="player-wrap hidden">
-          <video id="videoPlayer" controls playsinline></video>
-          <div class="player-bar">
-            <span id="playerTitle" class="player-title"></span>
-            <button id="btnPlayerReveal" class="btn btn-ghost btn-sm">&#128193; В папке</button>
-          </div>
-        </div>
-
-        <div id="videoList" class="video-list">
-          <div class="empty-state">Пока нет отрендеренных видео</div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <!-- Full-window Drag & Drop Overlay -->
+  <div id="dropOverlay">
+    <b>Отпусти .osr файл</b>
+    <span>Реплей сразу загрузится и подготовится к рендеру</span>
+  </div>
+
+  <!-- YaytsePlayer / Yaytsatube Bouncing-Egg Update Overlay -->
+  <div id="updOver" hidden>
+    <svg viewBox="0 0 80 96" fill="none">
+      <path class="egg-shell" d="M40 6C22.4 6 10 35.2 10 56.8C10 76.4 22.8 90 40 90C57.2 90 70 76.4 70 56.8C70 35.2 57.6 6 40 6Z"/>
+      <path class="egg-play" d="M33 40.4L52.4 52.4L33 64.4V40.4Z"/>
+    </svg>
+    <b id="updOverTitle">Обновляю o!rdr Local Studio…</b>
+    <span id="updOverSub">Скачиваю новую версию с GitHub</span>
+    <i id="updOverBar"></i>
+  </div>
+
+  <!-- Centered Monochrome Toast -->
+  <div id="toast" hidden>
+    <span class="toast-check">&#10003;</span>
+    <span id="toastText"></span>
+  </div>
+
   <script src="/app.js"></script>
 </body>
 </html>

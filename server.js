@@ -20,6 +20,8 @@ const MIME = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".ico": "image/x-icon",
+  ".ttf": "font/ttf",
+  ".woff2": "font/woff2",
 };
 
 function readJsonBody(req) {
@@ -113,9 +115,14 @@ function startServer(config = {}) {
   }
 
   const renderManager = new RenderManager(paths, (event, data) => broadcast(event, data));
-  const updater = new AutoUpdater(APP_VERSION, broadcast, config.onQuitForInstall);
-  // Silent background check 4s after launch
-  setTimeout(() => { updater.checkForUpdates().catch(() => {}); }, 4000);
+  const updater = new AutoUpdater(APP_VERSION, {
+    onEvent: broadcast,
+    onQuitForInstall: config.onQuitForInstall,
+    isPackaged: config.isPackaged,
+    appDir: config.appDir,
+    exePath: config.exePath,
+    justUpdated: config.justUpdated,
+  });
 
   function listReplays() {
     const dirs = [
@@ -298,6 +305,7 @@ function startServer(config = {}) {
           dbReady: fs.existsSync(path.join(paths.danserDir, "danser.db")),
           songsDir: paths.osuSongsDir,
           skinsDir: paths.osuSkinsDir,
+          defaultFallbackSkin: paths.defaultFallbackSkin,
           rendersDir: paths.rendersDir,
           lazerExportsDir: LAZER_EXPORTS_DIR,
           status: renderManager.getStatus(),
@@ -418,6 +426,14 @@ function startServer(config = {}) {
         return sendJson(res, 200, { ok: true });
       }
 
+      if (req.method === "POST" && pathname === "/api/open-file") {
+        const body = await readJsonBody(req);
+        if (body.filePath && fs.existsSync(body.filePath)) {
+          execFile("cmd.exe", ["/c", "start", "", body.filePath], { windowsHide: true }, () => {});
+        }
+        return sendJson(res, 200, { ok: true });
+      }
+
       if (req.method === "POST" && pathname === "/api/reindex-db") {
         execFile(paths.danserExe, ["-noupdatecheck", "-id=999999999"], { cwd: paths.danserDir, windowsHide: true }, () => {
           broadcast("db_reindexed", { ok: true });
@@ -451,7 +467,7 @@ function startServer(config = {}) {
       if (err.code === "EADDRINUSE" && preferredPort !== 0) {
         server.listen(0, "127.0.0.1", () => {
           const port = server.address().port;
-          resolve({ server, port, renderManager, paths });
+          resolve({ server, port, renderManager, updater, paths });
         });
       } else {
         reject(err);
@@ -459,7 +475,7 @@ function startServer(config = {}) {
     });
     server.listen(preferredPort, "127.0.0.1", () => {
       const port = server.address().port;
-      resolve({ server, port, renderManager, paths });
+      resolve({ server, port, renderManager, updater, paths });
     });
   });
 }
