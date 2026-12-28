@@ -1,6 +1,6 @@
 {
   "name": "osu-replay-studio",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "osu! Studio — локальный рендер реплеев osu! с cpol-оверлеем и NVENC",
   "author": "owori",
   "main": "electron-main.js",

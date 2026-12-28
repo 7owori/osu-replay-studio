@@ -123,19 +123,19 @@ function modBadgesHtml(mods) {
 // PIXEL-EXACT HOVER ZONES (Strict 16:9 aligned for BOTH cpol & classic HUD!)
 // ============================================================
 const ZONES_CPOL = {
-  full:       { left: "0.5%", top: "1%",   width: "99%",  height: "98%",  label: "Весь экран" },
-  playfield:  { left: "16%",  top: "7%",   width: "68%",  height: "86%",  label: "Игровое поле" },
-  topBar:     { left: "27%",  top: "0.8%", width: "46%",  height: "6.2%", label: "Верхняя панель (★ / BPM / счёт)" },
-  strain:     { left: "0.8%", top: "9.4%", width: "16.5%",height: "15%",  label: "График (aim / speed / reading)" },
+  full:       { left: "0.5%", top: "0.5%", width: "99%",  height: "99%",  label: "Весь экран" },
+  playfield:  { left: "16%",  top: "6%",   width: "68%",  height: "87%",  label: "Игровое поле" },
+  topBar:     { left: "27%",  top: "0.3%", width: "46%",  height: "5%",   label: "Верхняя панель (★ / BPM / счёт)" },
+  strain:     { left: "0.8%", top: "7.2%", width: "14.8%",height: "12.5%",label: "График (aim / speed / reading)" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
-  keys:       { left: "80%",  top: "43%",  width: "19%",  height: "13%",  label: "Клавиши K1/K2 + BPM" },
-  combo:      { left: "31.5%",top: "92%",  width: "8%",   height: "6.5%", label: "Комбо" },
-  ur:         { left: "46%",  top: "91%",  width: "4.5%", height: "4.5%", label: "Unstable Rate (UR)" },
-  hitCounter: { left: "50.5%",top: "91%",  width: "6.5%", height: "4.5%", label: "Счётчик Ok / Meh / Miss" },
-  hitError:   { left: "41%",  top: "95.5%",width: "18%",  height: "3.5%", label: "Шкала точности (прозрачная)" },
-  pp:         { left: "60%",  top: "92%",  width: "12.5%",height: "6.5%", label: "PP / FC PP" },
+  keys:       { left: "81%",  top: "43.5%",width: "18%",  height: "11%",  label: "Клавиши K1/K2 + BPM" },
+  combo:      { left: "34%",  top: "94%",  width: "7%",   height: "5.5%", label: "Комбо" },
+  ur:         { left: "46%",  top: "92.5%",width: "4.5%", height: "4%",   label: "Unstable Rate (UR)" },
+  hitCounter: { left: "50.5%",top: "92.5%",width: "6.5%", height: "4%",   label: "Счётчик OK / MEH / MISS" },
+  hitError:   { left: "41.5%",top: "96.2%",width: "17%",  height: "3.2%", label: "Шкала точности (прозрачная)" },
+  pp:         { left: "59.5%",top: "94%",  width: "11.5%",height: "5.5%", label: "PP / динамический FC PP" },
   aimError:   { left: "86%",  top: "74%",  width: "13%",  height: "22%",  label: "Aim Error Meter" },
-  scoreboard: { left: "0.8%", top: "26%",  width: "16.5%",height: "42%",  label: "Таблица очков" },
+  scoreboard: { left: "0.8%", top: "24%",  width: "15.5%",height: "42%",  label: "Таблица очков" },
 };
 
 const ZONES_CLASSIC = {
@@ -550,125 +550,183 @@ function drawPreviewFrame() {
   }
 }
 
-function drawSlantedWing(ctx, x, y, w, h, slant, slantRight, rad) {
-  const pts = slantRight
-    ? [[x + slant * 0.45, y], [x + w, y], [x + w - slant, y + h], [x, y + h]]
-    : [[x, y], [x + w - slant * 0.45, y], [x + w, y + h], [x + slant, y + h]];
-  ctx.beginPath();
-  for (let i = 0; i < 4; i++) {
-    const prev = pts[(i + 3) % 4];
-    const curr = pts[i];
-    const next = pts[(i + 1) % 4];
-    const d1x = prev[0] - curr[0], d1y = prev[1] - curr[1], l1 = Math.hypot(d1x, d1y) || 1;
-    const d2x = next[0] - curr[0], d2y = next[1] - curr[1], l2 = Math.hypot(d2x, d2y) || 1;
-    const p1x = curr[0] + (d1x / l1) * rad, p1y = curr[1] + (d1y / l1) * rad;
-    const p2x = curr[0] + (d2x / l2) * rad, p2y = curr[1] + (d2y / l2) * rad;
-    if (i === 0) ctx.moveTo(p1x, p1y);
-    else ctx.lineTo(p1x, p1y);
-    ctx.quadraticCurveTo(curr[0], curr[1], p2x, p2y);
-  }
-  ctx.closePath();
+// Live smooth animation state for 60fps preview (matches MinimalGhostRenderer!)
+let pvAnim = null;
+function resetPvAnim() { pvAnim = null; }
+function makeJsRoller(animSec = 0.16) {
+  const slots = new Map();
+  let inited = false;
+  return {
+    update(text, dtSec, trendDir = 0) {
+      for (let i = 0; i < text.length; i++) {
+        const rIdx = text.length - 1 - i;
+        const ch = text[i];
+        let sl = slots.get(rIdx);
+        if (!sl) {
+          sl = { prev: ch, curr: ch, t: 1, dir: 1 };
+          slots.set(rIdx, sl);
+        } else if (sl.curr !== ch) {
+          if (!inited) { sl.prev = ch; sl.curr = ch; sl.t = 1; }
+          else {
+            sl.prev = sl.curr; sl.curr = ch; sl.t = 0;
+            sl.dir = trendDir !== 0 ? trendDir : (ch > sl.prev || (sl.prev === "9" && ch === "0") ? 1 : -1);
+          }
+        } else if (sl.t < 1) {
+          sl.t = Math.min(1, sl.t + dtSec / animSec);
+        }
+      }
+      inited = true;
+    },
+    advance(ch, px) {
+      if (ch === " " || ch === "." || ch === ",") return px * 0.28;
+      if (ch === "/") return px * 0.44;
+      if (ch === "%") return px * 0.82;
+      if (ch === "x") return px * 0.52;
+      if (ch === "p") return px * 0.56;
+      return px * 0.58;
+    },
+    measure(text, px) {
+      let w = 0;
+      for (let i = 0; i < text.length; i++) w += this.advance(text[i], px);
+      return w;
+    },
+    draw(ctx, text, font, px, anchorX, cy, align, col) {
+      const totalW = this.measure(text, px);
+      let x = align < 0 ? anchorX : (align > 0 ? anchorX - totalW : anchorX - totalW / 2);
+      const clipH = px * 1.24;
+      const topY = cy - clipH / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x - px * 0.3, topY, totalW + px * 0.6, clipH);
+      ctx.clip();
+      ctx.font = font;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const adv = this.advance(ch, px);
+        const sl = slots.get(text.length - 1 - i);
+        const rolling = sl && sl.t < 0.999 && ch >= "0" && ch <= "9";
+        if (!rolling) {
+          if (ch !== " ") { ctx.fillStyle = col; ctx.fillText(ch, x + adv / 2, cy); }
+        } else {
+          const inv = 1 - sl.t;
+          const ease = 1 - inv * inv * inv;
+          const travel = px * 0.78;
+          ctx.save();
+          ctx.globalAlpha = Math.pow(1 - ease, 1.35);
+          ctx.fillStyle = col;
+          ctx.fillText(sl.prev, x + adv / 2, cy - sl.dir * ease * travel);
+          ctx.globalAlpha = ease;
+          ctx.fillText(ch, x + adv / 2, cy + sl.dir * (1 - ease) * travel);
+          ctx.restore();
+        }
+        x += adv;
+      }
+      ctx.restore();
+    },
+  };
 }
 
 function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   const fontFam = `'Inter Tight', "Segoe UI", sans-serif`;
+  const dtSec = pvPlaying ? (1 / 60) : 0.016;
+  const smooth = (c, t, spd) => {
+    if (!pvPlaying) return t;
+    const a = 1 - Math.exp(-dtSec * spd);
+    return c + (t - c) * a;
+  };
+  if (!pvAnim || !pvPlaying) {
+    pvAnim = {
+      hp: st.hp, score: st.score, acc: st.acc, ur: st.ur, pp: st.pp, fcPp: st.fcPp, mean: 0,
+      lastCombo: st.combo, punch: 0,
+      rScore: makeJsRoller(0.11), rAcc: makeJsRoller(0.16), rCombo: makeJsRoller(0.13),
+      rUr: makeJsRoller(0.18), rPp: makeJsRoller(0.18), rFc: makeJsRoller(0.20),
+    };
+  } else {
+    pvAnim.hp = smooth(pvAnim.hp, st.hp, 9);
+    pvAnim.score = smooth(pvAnim.score, st.score, 15);
+    pvAnim.acc = smooth(pvAnim.acc, st.acc, 11);
+    pvAnim.ur = smooth(pvAnim.ur, st.ur, 8);
+    pvAnim.pp = smooth(pvAnim.pp, st.pp, 10);
+    pvAnim.fcPp = smooth(pvAnim.fcPp, st.fcPp, 9);
+    if (st.combo > pvAnim.lastCombo) pvAnim.punch = 1;
+    else if (st.combo < pvAnim.lastCombo) pvAnim.punch = 0;
+    pvAnim.lastCombo = st.combo;
+    pvAnim.punch *= Math.exp(-dtSec * 14);
+  }
 
-  // 1. Wide Airy Borderless Top Bar (NO dark box, NO nickname/avatar/ranks!)
+  const scoreStr = fmtScore(Math.round(pvAnim.score));
+  const accStr = `${pvAnim.acc.toFixed(2)}%`;
+  const comboStr = `${st.combo}x`;
+  const urStr = String(Math.round(pvAnim.ur));
+  const ppStr = String(Math.round(pvAnim.pp));
+  const fcStr = `/ ${Math.round(pvAnim.fcPp)}pp`;
+
+  pvAnim.rScore.update(scoreStr, dtSec, st.score >= pvAnim.score ? 1 : -1);
+  pvAnim.rAcc.update(accStr, dtSec, st.acc >= pvAnim.acc ? 1 : -1);
+  pvAnim.rCombo.update(comboStr, dtSec, 1);
+  pvAnim.rUr.update(urStr, dtSec, st.ur >= pvAnim.ur ? 1 : -1);
+  pvAnim.rPp.update(ppStr, dtSec, st.pp >= pvAnim.pp ? 1 : -1);
+  pvAnim.rFc.update(fcStr, dtSec, st.fcPp >= pvAnim.fcPp ? 1 : -1);
+
+  // 1. Minimal Ghost Top Edge Rail + Borderless Floating Telemetry
   if (o.showTopBar) {
-    const cx = W / 2;
-    const scrim = ctx.createLinearGradient(0, 0, 0, 84 * S);
-    scrim.addColorStop(0, "rgba(8,10,14,0.52)");
-    scrim.addColorStop(1, "rgba(8,10,14,0)");
-    ctx.fillStyle = scrim;
-    ctx.fillRect(0, 0, W, 84 * S);
-
-    const halfRailW = 396 * S, centerGap = 24 * S, railH = 7 * S, railY = 16 * S;
-    const leftEdge = cx - centerGap / 2 - halfRailW;
-    const rightEdge = cx + centerGap / 2 + halfRailW;
-
     if (o.showHpBar) {
-      const lx = leftEdge, rx = cx + centerGap / 2;
-      // Tracks
-      ctx.fillStyle = "rgba(200,214,232,0.25)";
-      ctx.strokeStyle = "rgba(230,240,255,0.28)";
-      ctx.lineWidth = 0.9;
-      rrect(ctx, lx, railY, halfRailW, railH, railH / 2); ctx.fill(); ctx.stroke();
-      rrect(ctx, rx, railY, halfRailW, railH, railH / 2); ctx.fill(); ctx.stroke();
+      const rh = 3.5 * S;
+      ctx.fillStyle = "rgba(255,255,255,0.11)";
+      ctx.fillRect(0, 0, W, rh);
+      const hpGr = ctx.createLinearGradient(0, 0, W / 2, 0);
+      hpGr.addColorStop(0, "rgba(232,238,248,0.25)");
+      hpGr.addColorStop(1, "#F0F4FA");
+      ctx.fillStyle = hpGr;
+      ctx.fillRect(0, 0, (W / 2) * pvAnim.hp, rh);
 
-      // Left HP fill (grows center -> left)
-      const hpW = Math.max(railH, halfRailW * st.hp);
-      const hpGr = ctx.createLinearGradient(lx, railY, lx + halfRailW, railY);
-      hpGr.addColorStop(0, "rgba(148,198,255,0.94)");
-      hpGr.addColorStop(1, "rgba(232,244,255,0.98)");
-      rrect(ctx, lx + halfRailW - hpW, railY, hpW, railH, railH / 2);
-      ctx.fillStyle = hpGr; ctx.fill();
-
-      // Right Progress fill (grows center -> right)
-      const prW = Math.max(railH, halfRailW * st.progress);
-      const prGr = ctx.createLinearGradient(rx, railY, rx + halfRailW, railY);
-      prGr.addColorStop(0, "rgba(232,244,255,0.98)");
-      prGr.addColorStop(1, "rgba(148,198,255,0.94)");
-      rrect(ctx, rx, railY, prW, railH, railH / 2);
-      ctx.fillStyle = prGr; ctx.fill();
-
-      // Center diamond accent
-      const dy = railY + railH / 2, dr = 4.2 * S;
-      ctx.beginPath();
-      ctx.moveTo(cx, dy - dr); ctx.lineTo(cx + dr, dy); ctx.lineTo(cx, dy + dr); ctx.lineTo(cx - dr, dy);
-      ctx.closePath();
-      ctx.fillStyle = "rgba(235,244,255,0.85)";
-      ctx.fill();
+      const prGr = ctx.createLinearGradient(W / 2, 0, W, 0);
+      prGr.addColorStop(0, "#F0F4FA");
+      prGr.addColorStop(1, "rgba(232,238,248,0.25)");
+      ctx.fillStyle = prGr;
+      const prW = (W / 2) * st.progress;
+      ctx.fillRect(W - prW, 0, prW, rh);
     }
 
-    const ty = 45 * S;
+    const cx = W / 2, leftEdge = cx - 410 * S, rightEdge = cx + 410 * S, cy = 28 * S;
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.55)";
-    ctx.shadowBlur = 3;
-    ctx.shadowOffsetY = 1;
+    ctx.shadowColor = "rgba(0,0,0,0.75)";
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1.2;
     ctx.textBaseline = "middle";
 
     ctx.fillStyle = "#F8FAFF";
-    ctx.font = `700 ${Math.round(21 * S)}px ${fontFam}`;
+    ctx.font = `700 ${Math.round(22 * S)}px ${fontFam}`;
     ctx.textAlign = "left";
-    ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge + 2 * S, ty);
+    ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge, cy);
 
-    ctx.fillStyle = "rgba(242,246,252,0.94)";
-    ctx.font = `700 ${Math.round(20.5 * S)}px ${fontFam}`;
-    ctx.textAlign = "right";
-    ctx.fillText(`${Math.round(st.curBpm)}bpm`, cx - centerGap / 2 - 14 * S, ty);
+    ctx.fillStyle = "rgba(232,238,248,0.84)";
+    ctx.font = `400 ${Math.round(19.5 * S)}px ${fontFam}`;
+    ctx.fillText(`${Math.round(st.curBpm)} bpm`, leftEdge + 98 * S, cy);
 
     if (o.showScore) {
-      ctx.fillStyle = "#F8FAFF";
-      ctx.font = `700 ${Math.round(21.5 * S)}px ${fontFam}`;
-      ctx.textAlign = "left";
-      ctx.fillText(fmtScore(st.score), cx + centerGap / 2 + 14 * S, ty);
-
-      ctx.font = `700 ${Math.round(21 * S)}px ${fontFam}`;
-      ctx.textAlign = "right";
-      ctx.fillText(`${st.acc.toFixed(2)}%`, rightEdge - 38 * S, ty);
-
       ctx.fillStyle = gradeColor(st.grade);
-      ctx.font = `700 ${Math.round(23 * S)}px ${fontFam}`;
+      ctx.font = `700 ${Math.round(24 * S)}px ${fontFam}`;
       ctx.textAlign = "center";
-      ctx.fillText(st.grade, rightEdge - 18 * S, ty);
+      ctx.fillText(st.grade, rightEdge - 15 * S, cy);
+
+      const accR = rightEdge - 42 * S;
+      pvAnim.rAcc.draw(ctx, accStr, `400 ${Math.round(20 * S)}px ${fontFam}`, 20 * S, accR, cy, 1, "rgba(236,242,250,0.92)");
+
+      const scR = accR - pvAnim.rAcc.measure(accStr, 20 * S) - 24 * S;
+      pvAnim.rScore.draw(ctx, scoreStr, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, scR, cy, 1, "#FAFCFF");
     }
     ctx.restore();
   }
 
-  // 2. Left Stacked Strain Graph (aim / speed / reading)
+  // 2. Borderless Minimal Ghost Strain Graph (aim / speed / reading)
   if (o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1) {
-    const cx = 16 * S, cy = 104 * S, cw = 310 * S, ch = 156 * S;
-    rrect(ctx, cx, cy, cw, ch, 12 * S);
-    ctx.fillStyle = "rgba(12, 14, 18, 0.58)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.16)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    const px = 24 * S, py = 114 * S, pw = 294 * S, ph = 116 * S;
+    const px = 24 * S, py = 84 * S, pw = 264 * S, ph = 96 * S;
     const n = simData.aimStrains.length;
     const step = pw / (n - 1);
-    const usableH = ph - 6 * S;
+    const usableH = ph - 5 * S;
     const splitX = px + pw * st.progress;
 
     const drawLayers = (lit) => {
@@ -682,11 +740,11 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         ctx.fill();
       };
       fillBand((i) => simData.readingStrains[i] + simData.speedStrains[i] + simData.aimStrains[i],
-        lit ? "rgba(106,206,112,0.66)" : "rgba(106,206,112,0.19)");
+        lit ? "rgba(106,206,112,0.68)" : "rgba(106,206,112,0.20)");
       fillBand((i) => simData.readingStrains[i] + simData.speedStrains[i],
-        lit ? "rgba(232,236,242,0.76)" : "rgba(232,236,242,0.20)");
+        lit ? "rgba(232,236,242,0.77)" : "rgba(232,236,242,0.21)");
       fillBand((i) => simData.readingStrains[i],
-        lit ? "rgba(232,82,74,0.80)" : "rgba(232,82,74,0.20)");
+        lit ? "rgba(232,82,74,0.81)" : "rgba(232,82,74,0.21)");
 
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
@@ -694,7 +752,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         if (i === 0) ctx.moveTo(px, y);
         else ctx.lineTo(px + i * step, y);
       }
-      ctx.strokeStyle = lit ? "rgba(148,240,152,0.94)" : "rgba(148,240,152,0.34)";
+      ctx.strokeStyle = lit ? "rgba(152,245,156,0.94)" : "rgba(152,245,156,0.34)";
       ctx.lineWidth = 1.4;
       ctx.stroke();
     };
@@ -709,29 +767,29 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     drawLayers(true);
     ctx.restore();
 
-    ctx.strokeStyle = "rgba(255,255,255,0.78)";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(splitX, py + 4 * S); ctx.lineTo(splitX, py + ph); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.84)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(splitX, py + 3 * S); ctx.lineTo(splitX, py + ph); ctx.stroke();
 
-    const ly = py + ph + 15 * S;
-    const legend = [[34, "#6ACE70", "aim"], [116, "#ECF0F6", "speed"], [214, "#E8524A", "reading"]];
-    ctx.font = `400 ${Math.round(13 * S)}px ${fontFam}`;
+    const ly = py + ph + 14 * S;
+    const legend = [[26, "#6ACE70", "aim"], [96, "#ECF0F6", "speed"], [180, "#E8524A", "reading"]];
+    ctx.font = `400 ${Math.round(12.5 * S)}px ${fontFam}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (const [lx, col, txt] of legend) {
-      rrect(ctx, lx * S, ly - 3.2 * S, 16 * S, 6.4 * S, 3.2 * S);
+      rrect(ctx, lx * S, ly - 2.6 * S, 14 * S, 5.2 * S, 2.6 * S);
       ctx.fillStyle = col;
       ctx.fill();
-      ctx.fillStyle = "rgba(232,236,244,0.9)";
-      ctx.fillText(txt, (lx + 21) * S, ly);
+      ctx.fillStyle = "rgba(228,234,244,0.88)";
+      ctx.fillText(txt, (lx + 19) * S, ly);
     }
   }
 
-  // 3. Right Scrolling Key Tap Visualizer + Live Per-Key BPM
+  // 3. Silky Right Key Tap Visualizer + Live BPM
   if (o.showKeyOverlay) {
-    const laneW = 276 * S, laneH = 44 * S, gap = 12 * S;
-    const rightEdge = W - 84 * S, laneX = rightEdge - laneW;
-    const topY = H * 0.445;
+    const laneW = 252 * S, laneH = 38 * S, gap = 10 * S;
+    const rightEdge = W - 78 * S, laneX = rightEdge - laneW;
+    const topY = H * 0.45;
     const winMs = 1350 * st.clockRate;
 
     const drawLane = (evs, ly, lbl) => {
@@ -750,25 +808,25 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         if (bw < 3) continue;
         const norm = Math.max(0, Math.min(1, (xR - laneX) / laneW));
         const tf = norm < 0.55 ? norm / 0.55 : 1;
-        const a = tf * tf * (3 - 2 * tf) * 0.68;
+        const a = tf * tf * (3 - 2 * tf) * 0.70;
         rrect(ctx, xL, ly + 3 * S, bw, laneH - 6 * S, 7 * S);
-        ctx.fillStyle = `rgba(198,208,224,${a.toFixed(2)})`;
+        ctx.fillStyle = `rgba(202,212,228,${a.toFixed(2)})`;
         ctx.fill();
       }
 
-      const barX = laneX + laneW + 7 * S, barW = 6.5 * S;
+      const barX = laneX + laneW + 8 * S, barW = 6 * S;
       rrect(ctx, barX, ly + 3 * S, barW, laneH - 6 * S, barW / 2);
-      ctx.fillStyle = kb.held ? "#FFFFFF" : "rgba(206,214,226,0.58)";
+      ctx.fillStyle = kb.held ? "#FFFFFF" : "rgba(208,216,228,0.52)";
       ctx.fill();
 
       if (o.showTapBpm && kb.bpm >= 25) {
-        ctx.font = `700 ${Math.round(17 * S)}px ${fontFam}`;
+        ctx.font = `700 ${Math.round(16.5 * S)}px ${fontFam}`;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = "rgba(0,0,0,0.68)";
-        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 9 * S, ly + laneH / 2 + 1);
-        ctx.fillStyle = "#FCFEFF";
-        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 10 * S, ly + laneH / 2);
+        ctx.fillStyle = "rgba(0,0,0,0.72)";
+        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 7 * S, ly + laneH / 2 + 1);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 8 * S, ly + laneH / 2);
       }
 
       const tx = barX + barW + 10 * S;
@@ -776,113 +834,83 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       ctx.textBaseline = "middle";
       ctx.font = `700 ${Math.round(15.5 * S)}px ${fontFam}`;
       ctx.fillStyle = "#F6F8FC";
-      ctx.fillText(String(kb.count), tx, ly + 13 * S);
-      ctx.font = `400 ${Math.round(14 * S)}px ${fontFam}`;
-      ctx.fillStyle = "rgba(204,212,224,0.85)";
-      ctx.fillText(lbl, tx, ly + 31 * S);
+      ctx.fillText(String(kb.count), tx, ly + 11.5 * S);
+      ctx.font = `400 ${Math.round(13.5 * S)}px ${fontFam}`;
+      ctx.fillStyle = "rgba(200,208,220,0.82)";
+      ctx.fillText(lbl, tx, ly + 28 * S);
     };
 
     drawLane(simData.k1Events || [], topY, "k1");
     drawLane(simData.k2Events || [], topY + laneH + gap, "k2");
   }
 
-  // 4. Bottom Center Assembly: Exact cpol Slanted Frosted Ice-Glass Wings + Wide Transparent Hit Error Bar!
+  // 4. Minimal Ghost Bottom Bar (Floating Rolling Combo + Transparent Hit Error Bar + Dynamic Live PP / FC PP)
   const cx = W / 2;
-  const wingY = H - 62 * S;
-  const wingH = 44 * S;
-  const slant = 13 * S;
+  const baseY = H - 34 * S;
 
-  const paintWing = (x, y, w, h, slantRight) => {
-    const gr = ctx.createLinearGradient(x, y, x, y + h);
-    gr.addColorStop(0, "rgba(206,222,242,0.77)");
-    gr.addColorStop(1, "rgba(148,168,196,0.64)");
-    drawSlantedWing(ctx, x, y, w, h, slant, slantRight, 11 * S);
-    ctx.fillStyle = gr;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(240,248,255,0.65)";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  };
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.8)";
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1.2;
 
   if (o.showCombo) {
-    const cw = 138 * S, rx = cx - 344 * S;
-    paintWing(rx, wingY, cw, wingH, true);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = `700 ${Math.round(25 * S)}px ${fontFam}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(`${st.combo}x`, rx + (cw - slant * 0.35) / 2, wingY + wingH / 2 + 1);
+    const cSz = 30 * S * (1 + pvAnim.punch * 0.09);
+    pvAnim.rCombo.draw(ctx, comboStr, `700 ${Math.round(cSz)}px ${fontFam}`, cSz, cx - 188 * S, baseY, 1, "#FAFCFF");
   }
 
   if (o.showPP || o.showFcPP) {
-    const both = o.showPP && o.showFcPP;
-    const pw = both ? 228 * S : 140 * S, rx = cx + 206 * S;
-    paintWing(rx, wingY, pw, wingH, false);
-    const ix = rx + slant * 0.35, iw = pw - slant * 0.35;
-    ctx.textBaseline = "middle";
-    if (both) {
-      const lStr = String(st.pp), rStr = ` / ${st.fcPp}pp`;
-      ctx.font = `700 ${Math.round(24.5 * S)}px ${fontFam}`;
-      const lw = ctx.measureText(lStr).width;
-      ctx.font = `400 ${Math.round(21 * S)}px ${fontFam}`;
-      const rw = ctx.measureText(rStr).width;
-      const sx = ix + (iw - (lw + rw)) / 2;
-      ctx.textAlign = "left";
-      ctx.font = `700 ${Math.round(24.5 * S)}px ${fontFam}`;
-      ctx.fillStyle = "#FFFFFF";
-      ctx.fillText(lStr, sx, wingY + wingH / 2 + 1);
-      ctx.font = `400 ${Math.round(21 * S)}px ${fontFam}`;
-      ctx.fillStyle = "rgba(242,248,255,0.92)";
-      ctx.fillText(rStr, sx + lw, wingY + wingH / 2 + 1.5);
+    const px = cx + 188 * S;
+    if (o.showPP && o.showFcPP) {
+      pvAnim.rPp.draw(ctx, ppStr, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
+      const ppW = pvAnim.rPp.measure(ppStr, 28 * S);
+      pvAnim.rFc.draw(ctx, fcStr, `400 ${Math.round(18.5 * S)}px ${fontFam}`, 18.5 * S, px + ppW + 7 * S, baseY + 3 * S, -1, "rgba(210,218,232,0.74)");
+    } else if (o.showPP) {
+      pvAnim.rPp.draw(ctx, `${ppStr}pp`, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
     } else {
-      ctx.textAlign = "center";
-      ctx.font = `700 ${Math.round(24 * S)}px ${fontFam}`;
-      ctx.fillStyle = "#FFFFFF";
-      ctx.fillText(o.showPP ? `${st.pp}pp` : `${st.fcPp} FC`, ix + iw / 2, wingY + wingH / 2 + 1);
+      pvAnim.rFc.draw(ctx, fcStr.replace(/^\/\s*/, ""), `700 ${Math.round(26 * S)}px ${fontFam}`, 26 * S, px, baseY, -1, "#FAFCFF");
     }
   }
 
   if (o.showUR || o.showHitCounter) {
-    const topY = wingY - 12 * S;
+    const topY = H - 70 * S;
     const hasCounts = o.showHitCounter && (st.n100 > 0 || st.n50 > 0 || st.nMiss > 0);
     const cntItems = (st.n100 > 0 ? 1 : 0) + (st.n50 > 0 ? 1 : 0) + (st.nMiss > 0 ? 1 : 0);
-    const totalW = (o.showUR ? 58 * S : 0) + (hasCounts ? cntItems * 46 * S : 0);
+    const totalW = (o.showUR ? 56 * S : 0) + (hasCounts ? cntItems * 46 * S : 0);
     let curX = cx - totalW / 2;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     if (o.showUR) {
-      ctx.fillStyle = "rgba(224,234,244,0.85)";
-      ctx.font = `700 ${Math.round(12 * S)}px ${fontFam}`;
-      ctx.fillText("UR", curX + 29 * S, topY + 6 * S);
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = `700 ${Math.round(21 * S)}px ${fontFam}`;
-      ctx.fillText(String(Math.round(st.ur)), curX + 29 * S, topY + 25 * S);
-      curX += 58 * S;
+      ctx.fillStyle = "rgba(208,218,232,0.76)";
+      ctx.font = `700 ${Math.round(11 * S)}px ${fontFam}`;
+      ctx.fillText("UR", curX + 28 * S, topY + 6 * S);
+      pvAnim.rUr.draw(ctx, urStr, `700 ${Math.round(19 * S)}px ${fontFam}`, 19 * S, curX + 28 * S, topY + 23 * S, 0, "#FAFCFF");
+      curX += 56 * S;
     }
     if (hasCounts) {
       const drawBadge = (lbl, val, col) => {
         ctx.fillStyle = col;
-        ctx.font = `700 ${Math.round(12 * S)}px ${fontFam}`;
+        ctx.font = `700 ${Math.round(11 * S)}px ${fontFam}`;
         ctx.fillText(lbl, curX + 23 * S, topY + 6 * S);
-        ctx.font = `700 ${Math.round(19 * S)}px ${fontFam}`;
-        ctx.fillText(String(val), curX + 23 * S, topY + 25 * S);
+        ctx.font = `700 ${Math.round(18.5 * S)}px ${fontFam}`;
+        ctx.fillText(String(val), curX + 23 * S, topY + 23 * S);
         curX += 46 * S;
       };
-      if (st.n100 > 0) drawBadge("Ok", st.n100, "#76EC8A");
-      if (st.n50 > 0) drawBadge("Meh", st.n50, "#F6C856");
-      if (st.nMiss > 0) drawBadge("Miss", st.nMiss, "#F46C66");
+      if (st.n100 > 0) drawBadge("OK", st.n100, "#6EE888");
+      if (st.n50 > 0) drawBadge("MEH", st.n50, "#F5C451");
+      if (st.nMiss > 0) drawBadge("MISS", st.nMiss, "#F26B64");
     }
   }
+  ctx.restore();
 
   if (o.showHitError) {
-    const barW = 316 * S, barH = 7 * S, bx = cx - barW / 2, by = wingY + 31 * S;
+    const barW = 300 * S, barH = 5.5 * S, bx = cx - barW / 2, by = H - 32 * S;
     const w50 = Math.max(40, simData.meta.w50 || 120);
     const w100 = Math.max(20, simData.meta.w100 || 80);
     const w300 = Math.max(10, simData.meta.w300 || 35);
 
     rrect(ctx, bx, by, barW, barH, barH / 2);
-    ctx.fillStyle = "rgba(242,201,76,0.93)";
+    ctx.fillStyle = "rgba(242,201,76,0.92)";
     ctx.fill();
     const w100Px = barW * Math.min(1, w100 / w50);
     ctx.fillStyle = "rgba(76,217,100,0.95)";
@@ -904,18 +932,19 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       const tx = cx + norm * (barW / 2);
       ctx.fillStyle = Math.abs(hr.err) <= w300 ? `rgba(128,228,255,${a})`
         : Math.abs(hr.err) <= w100 ? `rgba(118,236,138,${a})` : `rgba(250,210,92,${a})`;
-      ctx.fillRect(tx - 1.3 * S, by - 6 * S, 2.6 * S, barH + 12 * S);
+      ctx.fillRect(tx - 1.2 * S, by - 5.5 * S, 2.4 * S, barH + 11 * S);
     }
 
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(cx - 1.3 * S, by - 6.5 * S, 2.6 * S, barH + 13 * S);
+    ctx.fillRect(cx - 1.2 * S, by - 6 * S, 2.4 * S, barH + 12 * S);
 
-    const meanNorm = meanCnt > 0 ? Math.max(-1, Math.min(1, (meanSum / meanCnt) / w50)) : 0;
-    const px = cx + meanNorm * (barW / 2);
+    const tMean = meanCnt > 0 ? Math.max(-1, Math.min(1, (meanSum / meanCnt) / w50)) : 0;
+    pvAnim.mean = smooth(pvAnim.mean, tMean, 9);
+    const px = cx + pvAnim.mean * (barW / 2);
     ctx.beginPath();
     ctx.moveTo(px, by + barH + 3 * S);
-    ctx.lineTo(px - 6 * S, by + barH + 12 * S);
-    ctx.lineTo(px + 6 * S, by + barH + 12 * S);
+    ctx.lineTo(px - 5.5 * S, by + barH + 11 * S);
+    ctx.lineTo(px + 5.5 * S, by + barH + 11 * S);
     ctx.closePath();
     ctx.fillStyle = "#FAFCFF";
     ctx.fill();
