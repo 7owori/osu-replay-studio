@@ -32,7 +32,12 @@ if (!gotLock) {
       exePath: process.execPath,
       justUpdated,
       port: 47291,
-      onQuitForInstall: () => app.quit(),
+      onQuitForInstall: () => {
+        try { if (backend) backend.updater.dispose(); } catch {}
+        try { if (backend) backend.renderManager.cancel(); } catch {}
+        try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy(); } catch {}
+        app.exit(0);
+      },
       onShowInFolder: (targetPath) => {
         const norm = path.resolve(targetPath);
         if (fs.existsSync(norm)) {
