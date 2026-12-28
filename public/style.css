@@ -293,6 +293,17 @@ button:disabled { opacity: .38; cursor: default; }
 .drop-btn:hover { background: var(--hover); border-color: var(--monoEdge); color: var(--ink); }
 
 .search-wrap { flex: none; }
+.src-filter {
+  flex: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.src-filter button {
+  width: 100%;
+  padding: 0 6px;
+  font-size: 12px;
+}
 
 .field-input {
   width: 100%;

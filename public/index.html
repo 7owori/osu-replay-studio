@@ -30,7 +30,7 @@
         <div class="brand-text">
           <div class="brand-row">
             <span class="brand-name">osu! Studio</span>
-            <span id="appVersion" class="ver-pill">v2.1.0</span>
+            <span id="appVersion" class="ver-pill">v2.2.0</span>
           </div>
           <span class="brand-sub">локальный рендер реплеев &middot; NVENC</span>
         </div>
@@ -105,6 +105,12 @@
             <span>Выбрать или перетащить <b>.osr</b></span>
           </button>
           <input id="fileInputOsr" type="file" accept=".osr" hidden />
+
+          <div class="src-filter pill" id="replaySourcePill" title="Источник реплеев">
+            <button type="button" data-src="all" aria-pressed="true">Все</button>
+            <button type="button" data-src="lazer" aria-pressed="false">Lazer</button>
+            <button type="button" data-src="stable" aria-pressed="false">Stable</button>
+          </div>
 
           <div class="search-wrap">
             <input id="replaySearch" type="text" class="field-input" placeholder="Поиск карты, игрока, модов…" />

@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 
 let allReplays = [];
+let replaySource = "all";
+let replaySearchTimer = null;
 let allSkins = [];
 let defaultFallbackSkin = "default";
 let selectedReplay = null;
@@ -122,18 +124,18 @@ function modBadgesHtml(mods) {
 // ============================================================
 const ZONES_CPOL = {
   full:       { left: "0.5%", top: "1%",   width: "99%",  height: "98%",  label: "Весь экран" },
-  playfield:  { left: "16%",  top: "6%",   width: "68%",  height: "88%",  label: "Игровое поле" },
-  topBar:     { left: "35%",  top: "1%",   width: "30%",  height: "6%",   label: "Верхняя панель (★ / BPM / счёт)" },
-  strain:     { left: "0.8%", top: "6.4%", width: "15.5%",height: "14%",  label: "График (aim / speed / reading)" },
+  playfield:  { left: "16%",  top: "7%",   width: "68%",  height: "86%",  label: "Игровое поле" },
+  topBar:     { left: "27%",  top: "0.8%", width: "46%",  height: "6.2%", label: "Верхняя панель (★ / BPM / счёт)" },
+  strain:     { left: "0.8%", top: "9.4%", width: "16.5%",height: "15%",  label: "График (aim / speed / reading)" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
-  keys:       { left: "82%",  top: "44%",  width: "17%",  height: "12%",  label: "Клавиши K1/K2 + BPM" },
-  combo:      { left: "35%",  top: "92%",  width: "7%",   height: "7%",   label: "Комбо" },
+  keys:       { left: "80%",  top: "43%",  width: "19%",  height: "13%",  label: "Клавиши K1/K2 + BPM" },
+  combo:      { left: "31.5%",top: "92%",  width: "8%",   height: "6.5%", label: "Комбо" },
   ur:         { left: "46%",  top: "91%",  width: "4.5%", height: "4.5%", label: "Unstable Rate (UR)" },
-  hitCounter: { left: "50.5%",top: "91%",  width: "6%",   height: "4.5%", label: "Счётчик Ok / Meh / Miss" },
-  hitError:   { left: "42.5%",top: "95.5%",width: "15%",  height: "3.5%", label: "Шкала точности (прозрачная)" },
-  pp:         { left: "58%",  top: "92%",  width: "10.5%",height: "7%",   label: "PP / FC PP" },
+  hitCounter: { left: "50.5%",top: "91%",  width: "6.5%", height: "4.5%", label: "Счётчик Ok / Meh / Miss" },
+  hitError:   { left: "41%",  top: "95.5%",width: "18%",  height: "3.5%", label: "Шкала точности (прозрачная)" },
+  pp:         { left: "60%",  top: "92%",  width: "12.5%",height: "6.5%", label: "PP / FC PP" },
   aimError:   { left: "86%",  top: "74%",  width: "13%",  height: "22%",  label: "Aim Error Meter" },
-  scoreboard: { left: "0.8%", top: "24%",  width: "15.5%",height: "42%",  label: "Таблица очков" },
+  scoreboard: { left: "0.8%", top: "26%",  width: "16.5%",height: "42%",  label: "Таблица очков" },
 };
 
 const ZONES_CLASSIC = {
@@ -548,77 +550,122 @@ function drawPreviewFrame() {
   }
 }
 
+function drawSlantedWing(ctx, x, y, w, h, slant, slantRight, rad) {
+  const pts = slantRight
+    ? [[x + slant * 0.45, y], [x + w, y], [x + w - slant, y + h], [x, y + h]]
+    : [[x, y], [x + w - slant * 0.45, y], [x + w, y + h], [x + slant, y + h]];
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const prev = pts[(i + 3) % 4];
+    const curr = pts[i];
+    const next = pts[(i + 1) % 4];
+    const d1x = prev[0] - curr[0], d1y = prev[1] - curr[1], l1 = Math.hypot(d1x, d1y) || 1;
+    const d2x = next[0] - curr[0], d2y = next[1] - curr[1], l2 = Math.hypot(d2x, d2y) || 1;
+    const p1x = curr[0] + (d1x / l1) * rad, p1y = curr[1] + (d1y / l1) * rad;
+    const p2x = curr[0] + (d2x / l2) * rad, p2y = curr[1] + (d2y / l2) * rad;
+    if (i === 0) ctx.moveTo(p1x, p1y);
+    else ctx.lineTo(p1x, p1y);
+    ctx.quadraticCurveTo(curr[0], curr[1], p2x, p2y);
+  }
+  ctx.closePath();
+}
+
 function drawCpolHudCanvas(ctx, W, H, S, o, st) {
-  // 1. Top Pill Bar (NO nickname, NO avatar, NO ranks!)
+  const fontFam = `'Inter Tight', "Segoe UI", sans-serif`;
+
+  // 1. Wide Airy Borderless Top Bar (NO dark box, NO nickname/avatar/ranks!)
   if (o.showTopBar) {
-    const bw = 540 * S, bh = 44 * S, bx = (W - bw) / 2, by = 14 * S;
-    ctx.save();
-    rrect(ctx, bx, by, bw, bh, 14 * S);
-    ctx.fillStyle = "rgba(16, 18, 22, 0.78)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    const cx = W / 2;
+    const scrim = ctx.createLinearGradient(0, 0, 0, 84 * S);
+    scrim.addColorStop(0, "rgba(8,10,14,0.52)");
+    scrim.addColorStop(1, "rgba(8,10,14,0)");
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, W, 84 * S);
+
+    const halfRailW = 396 * S, centerGap = 24 * S, railH = 7 * S, railY = 16 * S;
+    const leftEdge = cx - centerGap / 2 - halfRailW;
+    const rightEdge = cx + centerGap / 2 + halfRailW;
 
     if (o.showHpBar) {
-      ctx.clip();
-      const rh = 3.2 * S, ry = by + bh - rh;
-      ctx.fillStyle = "rgba(255,255,255,0.16)";
-      ctx.fillRect(bx, ry, bw, rh);
-      ctx.fillStyle = "rgba(185,215,255,0.88)";
-      ctx.fillRect(bx, ry, (bw * 0.5) * st.hp, rh);
-      ctx.fillStyle = "rgba(232,236,242,0.82)";
-      ctx.fillRect(bx + bw * 0.5, ry, (bw * 0.5) * st.progress, rh);
+      const lx = leftEdge, rx = cx + centerGap / 2;
+      // Tracks
+      ctx.fillStyle = "rgba(200,214,232,0.25)";
+      ctx.strokeStyle = "rgba(230,240,255,0.28)";
+      ctx.lineWidth = 0.9;
+      rrect(ctx, lx, railY, halfRailW, railH, railH / 2); ctx.fill(); ctx.stroke();
+      rrect(ctx, rx, railY, halfRailW, railH, railH / 2); ctx.fill(); ctx.stroke();
+
+      // Left HP fill (grows center -> left)
+      const hpW = Math.max(railH, halfRailW * st.hp);
+      const hpGr = ctx.createLinearGradient(lx, railY, lx + halfRailW, railY);
+      hpGr.addColorStop(0, "rgba(148,198,255,0.94)");
+      hpGr.addColorStop(1, "rgba(232,244,255,0.98)");
+      rrect(ctx, lx + halfRailW - hpW, railY, hpW, railH, railH / 2);
+      ctx.fillStyle = hpGr; ctx.fill();
+
+      // Right Progress fill (grows center -> right)
+      const prW = Math.max(railH, halfRailW * st.progress);
+      const prGr = ctx.createLinearGradient(rx, railY, rx + halfRailW, railY);
+      prGr.addColorStop(0, "rgba(232,244,255,0.98)");
+      prGr.addColorStop(1, "rgba(148,198,255,0.94)");
+      rrect(ctx, rx, railY, prW, railH, railH / 2);
+      ctx.fillStyle = prGr; ctx.fill();
+
+      // Center diamond accent
+      const dy = railY + railH / 2, dr = 4.2 * S;
+      ctx.beginPath();
+      ctx.moveTo(cx, dy - dr); ctx.lineTo(cx + dr, dy); ctx.lineTo(cx, dy + dr); ctx.lineTo(cx - dr, dy);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(235,244,255,0.85)";
+      ctx.fill();
     }
-    ctx.restore();
 
-    const cy = by + (bh - 2 * S) / 2;
-    // Star
-    ctx.fillStyle = "#F0F2F6";
-    ctx.font = `700 ${Math.round(15.5 * S)}px "Segoe UI", sans-serif`;
-    ctx.textAlign = "left";
+    const ty = 45 * S;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1;
     ctx.textBaseline = "middle";
-    ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, bx + 18 * S, cy);
 
-    ctx.fillStyle = "rgba(196,204,216,0.78)";
-    ctx.font = `400 ${Math.round(15 * S)}px "Segoe UI", sans-serif`;
-    ctx.fillText(`${Math.round(st.curBpm)} bpm`, bx + 108 * S, cy);
+    ctx.fillStyle = "#F8FAFF";
+    ctx.font = `700 ${Math.round(21 * S)}px ${fontFam}`;
+    ctx.textAlign = "left";
+    ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge + 2 * S, ty);
 
-    // Divider
-    const midX = bx + bw * 0.44;
-    ctx.strokeStyle = "rgba(255,255,255,0.22)";
-    ctx.beginPath();
-    ctx.moveTo(midX, by + 10 * S);
-    ctx.lineTo(midX, by + bh - 12 * S);
-    ctx.stroke();
+    ctx.fillStyle = "rgba(242,246,252,0.94)";
+    ctx.font = `700 ${Math.round(20.5 * S)}px ${fontFam}`;
+    ctx.textAlign = "right";
+    ctx.fillText(`${Math.round(st.curBpm)}bpm`, cx - centerGap / 2 - 14 * S, ty);
 
     if (o.showScore) {
-      ctx.fillStyle = "#F4F6FA";
-      ctx.font = `700 ${Math.round(15.5 * S)}px "Segoe UI", sans-serif`;
-      ctx.textAlign = "right";
-      ctx.fillText(fmtScore(st.score), midX + 142 * S, cy);
+      ctx.fillStyle = "#F8FAFF";
+      ctx.font = `700 ${Math.round(21.5 * S)}px ${fontFam}`;
+      ctx.textAlign = "left";
+      ctx.fillText(fmtScore(st.score), cx + centerGap / 2 + 14 * S, ty);
 
-      ctx.font = `400 ${Math.round(15 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillText(`${st.acc.toFixed(2)}%`, midX + 234 * S, cy);
+      ctx.font = `700 ${Math.round(21 * S)}px ${fontFam}`;
+      ctx.textAlign = "right";
+      ctx.fillText(`${st.acc.toFixed(2)}%`, rightEdge - 38 * S, ty);
 
       ctx.fillStyle = gradeColor(st.grade);
-      ctx.font = `700 ${Math.round(17.5 * S)}px "Segoe UI", sans-serif`;
+      ctx.font = `700 ${Math.round(23 * S)}px ${fontFam}`;
       ctx.textAlign = "center";
-      ctx.fillText(st.grade, bx + bw - 26 * S, cy);
+      ctx.fillText(st.grade, rightEdge - 18 * S, ty);
     }
+    ctx.restore();
   }
 
   // 2. Left Stacked Strain Graph (aim / speed / reading)
   if (o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1) {
-    const cx = 16 * S, cy = 72 * S, cw = 288 * S, ch = 144 * S;
+    const cx = 16 * S, cy = 104 * S, cw = 310 * S, ch = 156 * S;
     rrect(ctx, cx, cy, cw, ch, 12 * S);
-    ctx.fillStyle = "rgba(14, 16, 20, 0.64)";
+    ctx.fillStyle = "rgba(12, 14, 18, 0.58)";
     ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.strokeStyle = "rgba(255,255,255,0.16)";
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    const px = 24 * S, py = 82 * S, pw = 272 * S, ph = 106 * S;
+    const px = 24 * S, py = 114 * S, pw = 294 * S, ph = 116 * S;
     const n = simData.aimStrains.length;
     const step = pw / (n - 1);
     const usableH = ph - 6 * S;
@@ -635,11 +682,11 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         ctx.fill();
       };
       fillBand((i) => simData.readingStrains[i] + simData.speedStrains[i] + simData.aimStrains[i],
-        lit ? "rgba(108,201,110,0.65)" : "rgba(108,201,110,0.20)");
+        lit ? "rgba(106,206,112,0.66)" : "rgba(106,206,112,0.19)");
       fillBand((i) => simData.readingStrains[i] + simData.speedStrains[i],
-        lit ? "rgba(224,230,238,0.72)" : "rgba(224,230,238,0.22)");
+        lit ? "rgba(232,236,242,0.76)" : "rgba(232,236,242,0.20)");
       fillBand((i) => simData.readingStrains[i],
-        lit ? "rgba(229,83,75,0.76)" : "rgba(229,83,75,0.22)");
+        lit ? "rgba(232,82,74,0.80)" : "rgba(232,82,74,0.20)");
 
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
@@ -647,7 +694,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         if (i === 0) ctx.moveTo(px, y);
         else ctx.lineTo(px + i * step, y);
       }
-      ctx.strokeStyle = lit ? "rgba(142,235,144,0.92)" : "rgba(142,235,144,0.34)";
+      ctx.strokeStyle = lit ? "rgba(148,240,152,0.94)" : "rgba(148,240,152,0.34)";
       ctx.lineWidth = 1.4;
       ctx.stroke();
     };
@@ -662,29 +709,29 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     drawLayers(true);
     ctx.restore();
 
-    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.strokeStyle = "rgba(255,255,255,0.78)";
     ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(splitX, py + 4 * S); ctx.lineTo(splitX, py + ph); ctx.stroke();
 
-    const ly = py + ph + 14 * S;
-    const legend = [[32, "#6CC96E", "aim"], [108, "#E8ECF2", "speed"], [200, "#E5534B", "reading"]];
-    ctx.font = `400 ${Math.round(11 * S)}px "Segoe UI", sans-serif`;
+    const ly = py + ph + 15 * S;
+    const legend = [[34, "#6ACE70", "aim"], [116, "#ECF0F6", "speed"], [214, "#E8524A", "reading"]];
+    ctx.font = `400 ${Math.round(13 * S)}px ${fontFam}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (const [lx, col, txt] of legend) {
-      rrect(ctx, lx * S, ly - 3 * S, 14 * S, 6 * S, 3 * S);
+      rrect(ctx, lx * S, ly - 3.2 * S, 16 * S, 6.4 * S, 3.2 * S);
       ctx.fillStyle = col;
       ctx.fill();
-      ctx.fillStyle = "rgba(225,230,238,0.85)";
-      ctx.fillText(txt, (lx + 19) * S, ly);
+      ctx.fillStyle = "rgba(232,236,244,0.9)";
+      ctx.fillText(txt, (lx + 21) * S, ly);
     }
   }
 
   // 3. Right Scrolling Key Tap Visualizer + Live Per-Key BPM
   if (o.showKeyOverlay) {
-    const laneW = 248 * S, laneH = 40 * S, gap = 10 * S;
-    const rightEdge = W - 68 * S, laneX = rightEdge - laneW;
-    const topY = H * 0.455;
+    const laneW = 276 * S, laneH = 44 * S, gap = 12 * S;
+    const rightEdge = W - 84 * S, laneX = rightEdge - laneW;
+    const topY = H * 0.445;
     const winMs = 1350 * st.clockRate;
 
     const drawLane = (evs, ly, lbl) => {
@@ -697,152 +744,157 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         const cs = Math.max(minVis, ev.s);
         const xR = laneX + laneW - ((st.mapMs - ce) / winMs) * laneW;
         let xL = laneX + laneW - ((st.mapMs - cs) / winMs) * laneW;
-        let bw = Math.max(11 * S, xR - xL);
+        let bw = Math.max(14 * S, xR - xL);
         xL = xR - bw;
         if (xL < laneX) { bw -= (laneX - xL); xL = laneX; }
-        if (bw < 2) continue;
+        if (bw < 3) continue;
         const norm = Math.max(0, Math.min(1, (xR - laneX) / laneW));
-        const a = (norm < 0.45 ? norm / 0.45 : 1) * 0.7;
-        rrect(ctx, xL, ly + 3 * S, bw, laneH - 6 * S, 6 * S);
-        ctx.fillStyle = `rgba(210,218,232,${a.toFixed(2)})`;
+        const tf = norm < 0.55 ? norm / 0.55 : 1;
+        const a = tf * tf * (3 - 2 * tf) * 0.68;
+        rrect(ctx, xL, ly + 3 * S, bw, laneH - 6 * S, 7 * S);
+        ctx.fillStyle = `rgba(198,208,224,${a.toFixed(2)})`;
         ctx.fill();
       }
 
-      const barX = laneX + laneW + 5 * S;
-      rrect(ctx, barX, ly + 2 * S, 5.5 * S, laneH - 4 * S, 2.8 * S);
-      ctx.fillStyle = kb.held ? "#FFFFFF" : "rgba(210,216,226,0.58)";
+      const barX = laneX + laneW + 7 * S, barW = 6.5 * S;
+      rrect(ctx, barX, ly + 3 * S, barW, laneH - 6 * S, barW / 2);
+      ctx.fillStyle = kb.held ? "#FFFFFF" : "rgba(206,214,226,0.58)";
       ctx.fill();
 
       if (o.showTapBpm && kb.bpm >= 25) {
-        ctx.font = `700 ${Math.round(14 * S)}px "Segoe UI", sans-serif`;
+        ctx.font = `700 ${Math.round(17 * S)}px ${fontFam}`;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = "rgba(0,0,0,0.7)";
-        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 7 * S, ly + laneH / 2 + 1);
-        ctx.fillStyle = "#FAFCFF";
-        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 8 * S, ly + laneH / 2);
+        ctx.fillStyle = "rgba(0,0,0,0.68)";
+        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 9 * S, ly + laneH / 2 + 1);
+        ctx.fillStyle = "#FCFEFF";
+        ctx.fillText(`${Math.round(kb.bpm)}bpm`, laneX + laneW - 10 * S, ly + laneH / 2);
       }
 
+      const tx = barX + barW + 10 * S;
       ctx.textAlign = "left";
-      ctx.font = `700 ${Math.round(11.5 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillStyle = "rgba(240,244,250,0.95)";
-      ctx.fillText(String(kb.count), barX + 10 * S, ly + laneH * 0.30);
-      ctx.font = `400 ${Math.round(10.5 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillStyle = "rgba(198,206,218,0.82)";
-      ctx.fillText(lbl, barX + 10 * S, ly + laneH * 0.72);
+      ctx.textBaseline = "middle";
+      ctx.font = `700 ${Math.round(15.5 * S)}px ${fontFam}`;
+      ctx.fillStyle = "#F6F8FC";
+      ctx.fillText(String(kb.count), tx, ly + 13 * S);
+      ctx.font = `400 ${Math.round(14 * S)}px ${fontFam}`;
+      ctx.fillStyle = "rgba(204,212,224,0.85)";
+      ctx.fillText(lbl, tx, ly + 31 * S);
     };
 
     drawLane(simData.k1Events || [], topY, "k1");
     drawLane(simData.k2Events || [], topY + laneH + gap, "k2");
   }
 
-  // 4. Bottom Bar (Frosted Combo Pill + Transparent Hit Error Bar & UR + Frosted PP / FC PP Pill)
+  // 4. Bottom Center Assembly: Exact cpol Slanted Frosted Ice-Glass Wings + Wide Transparent Hit Error Bar!
   const cx = W / 2;
-  const baseY = H - 56 * S;
+  const wingY = H - 62 * S;
+  const wingH = 44 * S;
+  const slant = 13 * S;
 
-  const drawGlassPill = (x, y, w, h) => {
+  const paintWing = (x, y, w, h, slantRight) => {
     const gr = ctx.createLinearGradient(x, y, x, y + h);
-    gr.addColorStop(0, "rgba(178,198,224,0.58)");
-    gr.addColorStop(1, "rgba(116,134,158,0.42)");
-    rrect(ctx, x, y, w, h, 11 * S);
+    gr.addColorStop(0, "rgba(206,222,242,0.77)");
+    gr.addColorStop(1, "rgba(148,168,196,0.64)");
+    drawSlantedWing(ctx, x, y, w, h, slant, slantRight, 11 * S);
     ctx.fillStyle = gr;
     ctx.fill();
-    ctx.strokeStyle = "rgba(232,242,255,0.55)";
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = "rgba(240,248,255,0.65)";
+    ctx.lineWidth = 1.2;
     ctx.stroke();
   };
 
   if (o.showCombo) {
-    const cw = 114 * S, ch = 40 * S, rx = cx - 278 * S, ry = baseY + 4 * S;
-    drawGlassPill(rx, ry, cw, ch);
-    ctx.fillStyle = "#F8FAFF";
-    ctx.font = `700 ${Math.round(21 * S)}px "Segoe UI", sans-serif`;
+    const cw = 138 * S, rx = cx - 344 * S;
+    paintWing(rx, wingY, cw, wingH, true);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `700 ${Math.round(25 * S)}px ${fontFam}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${st.combo}x`, rx + cw / 2, ry + ch / 2 + 1);
+    ctx.fillText(`${st.combo}x`, rx + (cw - slant * 0.35) / 2, wingY + wingH / 2 + 1);
   }
 
   if (o.showPP || o.showFcPP) {
-    const pw = (o.showPP && o.showFcPP) ? 186 * S : 118 * S;
-    const ph = 40 * S, rx = cx + 164 * S, ry = baseY + 4 * S;
-    drawGlassPill(rx, ry, pw, ph);
+    const both = o.showPP && o.showFcPP;
+    const pw = both ? 228 * S : 140 * S, rx = cx + 206 * S;
+    paintWing(rx, wingY, pw, wingH, false);
+    const ix = rx + slant * 0.35, iw = pw - slant * 0.35;
     ctx.textBaseline = "middle";
-    if (o.showPP && o.showFcPP) {
-      const lStr = String(st.pp);
-      const rStr = ` / ${st.fcPp}pp`;
-      ctx.font = `700 ${Math.round(20 * S)}px "Segoe UI", sans-serif`;
+    if (both) {
+      const lStr = String(st.pp), rStr = ` / ${st.fcPp}pp`;
+      ctx.font = `700 ${Math.round(24.5 * S)}px ${fontFam}`;
       const lw = ctx.measureText(lStr).width;
-      ctx.font = `400 ${Math.round(15 * S)}px "Segoe UI", sans-serif`;
+      ctx.font = `400 ${Math.round(21 * S)}px ${fontFam}`;
       const rw = ctx.measureText(rStr).width;
-      const sx = rx + (pw - (lw + rw)) / 2;
+      const sx = ix + (iw - (lw + rw)) / 2;
       ctx.textAlign = "left";
-      ctx.font = `700 ${Math.round(20 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillStyle = "#FAFCFF";
-      ctx.fillText(lStr, sx, ry + ph / 2 + 1);
-      ctx.font = `400 ${Math.round(15 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillStyle = "rgba(224,232,244,0.8)";
-      ctx.fillText(rStr, sx + lw, ry + ph / 2 + 1.5);
+      ctx.font = `700 ${Math.round(24.5 * S)}px ${fontFam}`;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(lStr, sx, wingY + wingH / 2 + 1);
+      ctx.font = `400 ${Math.round(21 * S)}px ${fontFam}`;
+      ctx.fillStyle = "rgba(242,248,255,0.92)";
+      ctx.fillText(rStr, sx + lw, wingY + wingH / 2 + 1.5);
     } else {
       ctx.textAlign = "center";
-      ctx.font = `700 ${Math.round(20 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillStyle = "#FAFCFF";
-      ctx.fillText(o.showPP ? `${st.pp}pp` : `${st.fcPp} FC`, rx + pw / 2, ry + ph / 2 + 1);
+      ctx.font = `700 ${Math.round(24 * S)}px ${fontFam}`;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(o.showPP ? `${st.pp}pp` : `${st.fcPp} FC`, ix + iw / 2, wingY + wingH / 2 + 1);
     }
   }
 
   if (o.showUR || o.showHitCounter) {
-    const topY = baseY - 12 * S;
+    const topY = wingY - 12 * S;
     const hasCounts = o.showHitCounter && (st.n100 > 0 || st.n50 > 0 || st.nMiss > 0);
-    let itemX = cx - 44 * S;
+    const cntItems = (st.n100 > 0 ? 1 : 0) + (st.n50 > 0 ? 1 : 0) + (st.nMiss > 0 ? 1 : 0);
+    const totalW = (o.showUR ? 58 * S : 0) + (hasCounts ? cntItems * 46 * S : 0);
+    let curX = cx - totalW / 2;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+
     if (o.showUR) {
-      const ux = hasCounts ? cx - 46 * S : cx;
-      ctx.fillStyle = "rgba(210,218,230,0.72)";
-      ctx.font = `700 ${Math.round(10.5 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillText("UR", ux, topY + 6 * S);
-      ctx.fillStyle = "#F8FAFF";
-      ctx.font = `700 ${Math.round(17.5 * S)}px "Segoe UI", sans-serif`;
-      ctx.fillText(String(Math.round(st.ur)), ux, topY + 22 * S);
-      itemX = ux + 44 * S;
+      ctx.fillStyle = "rgba(224,234,244,0.85)";
+      ctx.font = `700 ${Math.round(12 * S)}px ${fontFam}`;
+      ctx.fillText("UR", curX + 29 * S, topY + 6 * S);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = `700 ${Math.round(21 * S)}px ${fontFam}`;
+      ctx.fillText(String(Math.round(st.ur)), curX + 29 * S, topY + 25 * S);
+      curX += 58 * S;
     }
-    if (o.showHitCounter) {
+    if (hasCounts) {
       const drawBadge = (lbl, val, col) => {
         ctx.fillStyle = col;
-        ctx.font = `700 ${Math.round(10.5 * S)}px "Segoe UI", sans-serif`;
-        ctx.fillText(lbl, itemX, topY + 6 * S);
-        ctx.fillStyle = "#F8FAFF";
-        ctx.font = `700 ${Math.round(14.5 * S)}px "Segoe UI", sans-serif`;
-        ctx.fillText(String(val), itemX, topY + 22 * S);
-        itemX += 36 * S;
+        ctx.font = `700 ${Math.round(12 * S)}px ${fontFam}`;
+        ctx.fillText(lbl, curX + 23 * S, topY + 6 * S);
+        ctx.font = `700 ${Math.round(19 * S)}px ${fontFam}`;
+        ctx.fillText(String(val), curX + 23 * S, topY + 25 * S);
+        curX += 46 * S;
       };
-      if (st.n100 > 0) drawBadge("Ok", st.n100, "#6CE082");
-      if (st.n50 > 0) drawBadge("Meh", st.n50, "#F5C451");
-      if (st.nMiss > 0) drawBadge("Miss", st.nMiss, "#F06A63");
+      if (st.n100 > 0) drawBadge("Ok", st.n100, "#76EC8A");
+      if (st.n50 > 0) drawBadge("Meh", st.n50, "#F6C856");
+      if (st.nMiss > 0) drawBadge("Miss", st.nMiss, "#F46C66");
     }
   }
 
   if (o.showHitError) {
-    const barW = 266 * S, barH = 6 * S, bx = cx - barW / 2, by = baseY + 29 * S;
+    const barW = 316 * S, barH = 7 * S, bx = cx - barW / 2, by = wingY + 31 * S;
     const w50 = Math.max(40, simData.meta.w50 || 120);
     const w100 = Math.max(20, simData.meta.w100 || 80);
     const w300 = Math.max(10, simData.meta.w300 || 35);
 
-    rrect(ctx, bx, by, barW, barH, 3 * S);
-    ctx.fillStyle = "rgba(232,185,56,0.9)";
+    rrect(ctx, bx, by, barW, barH, barH / 2);
+    ctx.fillStyle = "rgba(242,201,76,0.93)";
     ctx.fill();
     const w100Px = barW * Math.min(1, w100 / w50);
-    ctx.fillStyle = "rgba(84,204,104,0.92)";
+    ctx.fillStyle = "rgba(76,217,100,0.95)";
     ctx.fillRect(cx - w100Px / 2, by, w100Px, barH);
     const w300Px = barW * Math.min(1, w300 / w50);
-    ctx.fillStyle = "rgba(59,184,245,0.96)";
+    ctx.fillStyle = "rgba(50,184,255,0.97)";
     ctx.fillRect(cx - w300Px / 2, by, w300Px, barH);
 
-    // Live hit ticks
     const hits = simData.hitResults || [];
     const fadeWin = 3500 * st.clockRate;
     let meanSum = 0, meanCnt = 0;
-    for (let i = st.hitIdx; i >= 0 && i > st.hitIdx - 45; i--) {
+    for (let i = st.hitIdx; i >= 0 && i > st.hitIdx - 48; i--) {
       const hr = hits[i];
       if (st.mapMs - hr.t > fadeWin) break;
       if (hr.err === null || hr.err === undefined) continue;
@@ -850,22 +902,22 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       const a = Math.max(0.05, 1 - (st.mapMs - hr.t) / fadeWin) * 0.85;
       const norm = Math.max(-1, Math.min(1, hr.err / w50));
       const tx = cx + norm * (barW / 2);
-      ctx.fillStyle = Math.abs(hr.err) <= w300 ? `rgba(120,224,255,${a})`
-        : Math.abs(hr.err) <= w100 ? `rgba(118,232,134,${a})` : `rgba(248,206,86,${a})`;
-      ctx.fillRect(tx - 1.2 * S, by - 5.5 * S, 2.4 * S, barH + 11 * S);
+      ctx.fillStyle = Math.abs(hr.err) <= w300 ? `rgba(128,228,255,${a})`
+        : Math.abs(hr.err) <= w100 ? `rgba(118,236,138,${a})` : `rgba(250,210,92,${a})`;
+      ctx.fillRect(tx - 1.3 * S, by - 6 * S, 2.6 * S, barH + 12 * S);
     }
 
-    ctx.fillStyle = "rgba(255,255,255,0.96)";
-    ctx.fillRect(cx - 1.2 * S, by - 6 * S, 2.4 * S, barH + 12 * S);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(cx - 1.3 * S, by - 6.5 * S, 2.6 * S, barH + 13 * S);
 
     const meanNorm = meanCnt > 0 ? Math.max(-1, Math.min(1, (meanSum / meanCnt) / w50)) : 0;
     const px = cx + meanNorm * (barW / 2);
     ctx.beginPath();
     ctx.moveTo(px, by + barH + 3 * S);
-    ctx.lineTo(px - 5.5 * S, by + barH + 11 * S);
-    ctx.lineTo(px + 5.5 * S, by + barH + 11 * S);
+    ctx.lineTo(px - 6 * S, by + barH + 12 * S);
+    ctx.lineTo(px + 6 * S, by + barH + 12 * S);
     ctx.closePath();
-    ctx.fillStyle = "#F8FAFF";
+    ctx.fillStyle = "#FAFCFF";
     ctx.fill();
   }
 }
@@ -1275,8 +1327,10 @@ function renderSkinSelect(preferredName, preferredFallback) {
   else fb.value = "";
 }
 
-async function loadReplays() {
-  const res = await fetch("/api/replays").then((r) => r.json());
+async function loadReplays(forceRefresh = false) {
+  const q = $("replaySearch").value.trim();
+  const url = `/api/replays?source=${encodeURIComponent(replaySource)}&q=${encodeURIComponent(q)}${forceRefresh ? "&refresh=1" : ""}`;
+  const res = await fetch(url).then((r) => r.json());
   allReplays = res.replays || [];
   renderReplayList();
   if (!selectedReplay && allReplays.length) selectReplay(allReplays[0]);
@@ -1381,9 +1435,25 @@ $("fileInputOsk").addEventListener("change", (e) => {
   e.target.value = "";
 });
 
-$("replaySearch").addEventListener("input", renderReplayList);
+$("replaySourcePill").querySelectorAll("button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    replaySource = btn.dataset.src;
+    $("replaySourcePill").querySelectorAll("button").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    $("replayList").innerHTML = `<div class="empty-state">Загрузка реплеев…</div>`;
+    loadReplays(false);
+  });
+});
+
+$("replaySearch").addEventListener("input", () => {
+  renderReplayList();
+  clearTimeout(replaySearchTimer);
+  // Server-side search scans all 15,000+ osu!stable Data\r scores cleanly
+  replaySearchTimer = setTimeout(() => loadReplays(false), 260);
+});
 $("skinSearch").addEventListener("input", () => renderSkinSelect());
-$("btnRefreshReplays").addEventListener("click", loadReplays);
+$("btnRefreshReplays").addEventListener("click", () => loadReplays(true));
 $("btnOpenRenders").addEventListener("click", () => {
   fetch("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
 });

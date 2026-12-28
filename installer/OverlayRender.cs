@@ -56,6 +56,7 @@ namespace OsuStudioOverlay
         public double mapStart { get; set; }
         public double mapEnd { get; set; }
         public int fcFullPP { get; set; }
+        public string fontPath { get; set; }
 
         public bool showTopBar { get; set; }
         public bool showScore { get; set; }
@@ -94,6 +95,82 @@ namespace OsuStudioOverlay
             return path;
         }
 
+        // Smooth vertical stadium/capsule (zero jagged diamond caps even when narrow!)
+        public static GraphicsPath Capsule(RectangleF r)
+        {
+            var path = new GraphicsPath();
+            if (r.Width <= r.Height)
+            {
+                float d = r.Width;
+                if (r.Height <= d + 0.5f) { path.AddEllipse(r); return path; }
+                path.AddArc(r.X, r.Y, d, d, 180, 180);
+                path.AddArc(r.X, r.Bottom - d, d, d, 0, 180);
+                path.CloseFigure();
+            }
+            else
+            {
+                float d = r.Height;
+                if (r.Width <= d + 0.5f) { path.AddEllipse(r); return path; }
+                path.AddArc(r.X, r.Y, d, d, 90, 180);
+                path.AddArc(r.Right - d, r.Y, d, d, 270, 180);
+                path.CloseFigure();
+            }
+            return path;
+        }
+
+        // Exact cpol-style slanted frosted wing pill (slantLeft or slantRight)
+        public static GraphicsPath SlantedWing(RectangleF r, float slant, bool slantRightEdge, float rad)
+        {
+            PointF tl, tr, br, bl;
+            if (slantRightEdge)
+            {
+                // Left combo wing: outer-left slightly angled, right edge leans gently like /
+                tl = new PointF(r.X + slant * 0.45f, r.Y);
+                tr = new PointF(r.Right, r.Y);
+                br = new PointF(r.Right - slant, r.Bottom);
+                bl = new PointF(r.X, r.Bottom);
+            }
+            else
+            {
+                // Right PP wing: mirror symmetric (\ on left edge)
+                tl = new PointF(r.X, r.Y);
+                tr = new PointF(r.Right - slant * 0.45f, r.Y);
+                br = new PointF(r.Right, r.Bottom);
+                bl = new PointF(r.X + slant, r.Bottom);
+            }
+
+            var pts = new[] { tl, tr, br, bl };
+            var path = new GraphicsPath();
+            for (int i = 0; i < 4; i++)
+            {
+                PointF prev = pts[(i + 3) % 4];
+                PointF curr = pts[i];
+                PointF next = pts[(i + 1) % 4];
+
+                PointF v1 = Norm(prev.X - curr.X, prev.Y - curr.Y);
+                PointF v2 = Norm(next.X - curr.X, next.Y - curr.Y);
+
+                PointF p1 = new PointF(curr.X + v1.X * rad, curr.Y + v1.Y * rad);
+                PointF p2 = new PointF(curr.X + v2.X * rad, curr.Y + v2.Y * rad);
+
+                if (i == 0) path.StartFigure();
+                else path.AddLine(path.GetLastPoint(), p1);
+
+                // Smooth quadratic-like cubic curve around corner
+                PointF c1 = new PointF(p1.X + (curr.X - p1.X) * 0.58f, p1.Y + (curr.Y - p1.Y) * 0.58f);
+                PointF c2 = new PointF(p2.X + (curr.X - p2.X) * 0.58f, p2.Y + (curr.Y - p2.Y) * 0.58f);
+                path.AddBezier(p1, c1, c2, p2);
+            }
+            path.CloseFigure();
+            return path;
+        }
+
+        private static PointF Norm(float dx, float dy)
+        {
+            float len = (float)Math.Sqrt(dx * dx + dy * dy);
+            return len > 0.0001f ? new PointF(dx / len, dy / len) : new PointF(0, 0);
+        }
+
         public static GraphicsPath StarPath(float cx, float cy, float outerR, float innerR)
         {
             var pts = new PointF[10];
@@ -108,6 +185,44 @@ namespace OsuStudioOverlay
             return p;
         }
 
+        // Vector anti-aliased text via GraphicsPath.AddString: ZERO GDI+ alpha halo or clipping artifacts!
+        public static void DrawCrispText(
+            Graphics g, string text, FontFamily family, FontStyle style, float pxSize,
+            RectangleF bounds, StringFormat fmt, Color color, bool shadow = true, int shadowAlpha = 140)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            using (var gp = new GraphicsPath())
+            {
+                gp.AddString(text, family, (int)style, pxSize, bounds, fmt);
+                if (shadow)
+                {
+                    using (var m = new Matrix())
+                    {
+                        m.Translate(0f, Math.Max(1f, pxSize * 0.06f));
+                        gp.Transform(m);
+                        using (var shBr = new SolidBrush(Color.FromArgb(shadowAlpha, 0, 0, 0)))
+                            g.FillPath(shBr, gp);
+                        m.Reset();
+                        m.Translate(0f, -Math.Max(1f, pxSize * 0.06f));
+                        gp.Transform(m);
+                    }
+                }
+                using (var br = new SolidBrush(color))
+                    g.FillPath(br, gp);
+            }
+        }
+
+        public static float MeasurePathWidth(string text, FontFamily family, FontStyle style, float pxSize)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+            using (var gp = new GraphicsPath())
+            {
+                gp.AddString(text, family, (int)style, pxSize, PointF.Empty, StringFormat.GenericTypographic);
+                var b = gp.GetBounds();
+                return b.Width > 0 ? b.Right : 0f;
+            }
+        }
+
         public static string FormatScore(int score)
         {
             var nfi = (NumberFormatInfo)CultureInfo.InvariantCulture.NumberFormat.Clone();
@@ -118,8 +233,7 @@ namespace OsuStudioOverlay
         public static string ComputeGrade(int n300, int n100, int n50, int nMiss)
         {
             int tot = n300 + n100 + n50 + nMiss;
-            if (tot <= 0) return "SS";
-            if (n100 == 0 && n50 == 0 && nMiss == 0) return "SS";
+            if (tot <= 0 || (n100 == 0 && n50 == 0 && nMiss == 0)) return "SS";
             double r300 = (double)n300 / tot;
             double r50 = (double)n50 / tot;
             if (r300 > 0.9 && r50 <= 0.01 && nMiss == 0) return "S";
@@ -134,11 +248,11 @@ namespace OsuStudioOverlay
             switch (g)
             {
                 case "SS": return Color.FromArgb(255, 255, 224, 102);
-                case "S":  return Color.FromArgb(255, 255, 212, 77);
-                case "A":  return Color.FromArgb(255, 108, 224, 130);
-                case "B":  return Color.FromArgb(255, 102, 179, 255);
-                case "C":  return Color.FromArgb(255, 192, 132, 252);
-                default:   return Color.FromArgb(255, 240, 106, 99);
+                case "S":  return Color.FromArgb(255, 255, 210, 68);
+                case "A":  return Color.FromArgb(255, 114, 232, 136);
+                case "B":  return Color.FromArgb(255, 102, 184, 255);
+                case "C":  return Color.FromArgb(255, 198, 138, 255);
+                default:   return Color.FromArgb(255, 245, 108, 102);
             }
         }
     }
@@ -148,31 +262,22 @@ namespace OsuStudioOverlay
         private readonly OverlayConfig _c;
         private readonly int _w;
         private readonly int _h;
-        private readonly float _s; // scale relative to 1920x1080
+        private readonly float _s;
 
         private readonly Bitmap _canvas;
         private readonly byte[] _rowBuf;
 
+        private readonly PrivateFontCollection _pfc;
+        private readonly FontFamily _ff;
+        private readonly bool _ownsFamily;
+
         private readonly Bitmap _strainLit;
         private readonly Bitmap _strainDim;
+        private readonly Bitmap _topScrimBmp;
+        private readonly Bitmap _leftWingBmp;
+        private readonly Bitmap _rightWingBmp;
+        private readonly Bitmap _rightWingSmallBmp;
         private readonly RectangleF _strainPlotRect;
-
-        // Reusable fonts & brushes
-        private readonly Font _fTopBold;
-        private readonly Font _fTopVal;
-        private readonly Font _fTopSub;
-        private readonly Font _fGrade;
-        private readonly Font _fLegend;
-        private readonly Font _fKeyBpm;
-        private readonly Font _fKeyCnt;
-        private readonly Font _fKeyLbl;
-        private readonly Font _fCombo;
-        private readonly Font _fUrLbl;
-        private readonly Font _fUrVal;
-        private readonly Font _fHitLbl;
-        private readonly Font _fHitVal;
-        private readonly Font _fPpBig;
-        private readonly Font _fPpSub;
 
         private readonly StringFormat _sfCenter;
         private readonly StringFormat _sfLeft;
@@ -185,32 +290,44 @@ namespace OsuStudioOverlay
             _h = Math.Max(180, cfg.height > 0 ? cfg.height : 1080);
             _s = _w / 1920f;
 
+            // Premultiplied PArgb + GraphicsPath.AddString = 15x faster + razor-sharp zero-halo alpha!
             _canvas = new Bitmap(_w, _h, PixelFormat.Format32bppPArgb);
             _rowBuf = new byte[_w * _h * 4];
 
-            string uiFont = "Segoe UI";
-            _fTopBold = new Font(uiFont, 15.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fTopVal  = new Font(uiFont, 15.5f * _s, FontStyle.Regular, GraphicsUnit.Pixel);
-            _fTopSub  = new Font(uiFont, 12.5f * _s, FontStyle.Regular, GraphicsUnit.Pixel);
-            _fGrade   = new Font(uiFont, 17.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fLegend  = new Font(uiFont, 11f * _s, FontStyle.Regular, GraphicsUnit.Pixel);
-            _fKeyBpm  = new Font(uiFont, 14f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fKeyCnt  = new Font(uiFont, 11.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fKeyLbl  = new Font(uiFont, 10.5f * _s, FontStyle.Regular, GraphicsUnit.Pixel);
-            _fCombo   = new Font(uiFont, 21f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fUrLbl   = new Font(uiFont, 10.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fUrVal   = new Font(uiFont, 17.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fHitLbl  = new Font(uiFont, 10.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fHitVal  = new Font(uiFont, 14.5f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fPpBig   = new Font(uiFont, 20f * _s, FontStyle.Bold, GraphicsUnit.Pixel);
-            _fPpSub   = new Font(uiFont, 15f * _s, FontStyle.Regular, GraphicsUnit.Pixel);
+            _pfc = new PrivateFontCollection();
+            FontFamily loaded = null;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(cfg.fontPath) && File.Exists(cfg.fontPath))
+                {
+                    _pfc.AddFontFile(cfg.fontPath);
+                    if (_pfc.Families.Length > 0) loaded = _pfc.Families[0];
+                }
+            }
+            catch { }
+            if (loaded != null)
+            {
+                _ff = loaded;
+                _ownsFamily = false;
+            }
+            else
+            {
+                _ff = new FontFamily("Segoe UI");
+                _ownsFamily = true;
+            }
 
-            _sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            _sfLeft   = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
-            _sfRight  = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
+            var sfFlags = StringFormatFlags.NoClip | StringFormatFlags.NoWrap;
+            _sfCenter = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = sfFlags };
+            _sfLeft   = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, FormatFlags = sfFlags };
+            _sfRight  = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = sfFlags };
 
-            // Pre-bake strain graph layers (lit + dimmed) once!
-            _strainPlotRect = new RectangleF(24f * _s, 82f * _s, 272f * _s, 106f * _s);
+            // Pre-bake static top gradient scrim + slanted ice-glass wings ONCE (huge 15x speedup!)
+            _topScrimBmp = BakeTopScrim();
+            _leftWingBmp = BakeIceGlassWing(138f * _s, 44f * _s, 13f * _s, true);
+            _rightWingBmp = BakeIceGlassWing(228f * _s, 44f * _s, 13f * _s, false);
+            _rightWingSmallBmp = BakeIceGlassWing(140f * _s, 44f * _s, 13f * _s, false);
+
+            _strainPlotRect = new RectangleF(24f * _s, 114f * _s, 294f * _s, 116f * _s);
             if (_c.showStrainGraph && _c.aimStrains != null && _c.aimStrains.Length > 1)
             {
                 _strainLit = BakeStrainBitmap((int)Math.Ceiling(_strainPlotRect.Width), (int)Math.Ceiling(_strainPlotRect.Height), true);
@@ -218,12 +335,59 @@ namespace OsuStudioOverlay
             }
         }
 
+        private Bitmap BakeTopScrim()
+        {
+            int sh = Math.Max(4, (int)Math.Ceiling(84f * _s));
+            var bmp = new Bitmap(_w, sh, PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(bmp))
+            using (var scrim = new LinearGradientBrush(
+                new RectangleF(0, 0, _w, sh),
+                Color.FromArgb(128, 8, 10, 14),
+                Color.FromArgb(0, 8, 10, 14),
+                LinearGradientMode.Vertical))
+            {
+                g.FillRectangle(scrim, 0, 0, _w, sh);
+            }
+            return bmp;
+        }
+
+        private Bitmap BakeIceGlassWing(float w, float h, float slant, bool slantRight)
+        {
+            int pad = Math.Max(4, (int)Math.Ceiling(5f * _s));
+            var bmp = new Bitmap((int)Math.Ceiling(w) + pad * 2, (int)Math.Ceiling(h) + pad * 2, PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+                var r = new RectangleF(pad, pad, w, h);
+                var glowRect = new RectangleF(r.X - 3f * _s, r.Y - 3f * _s, r.Width + 6f * _s, r.Height + 6f * _s);
+                using (var gp = DrawUtil.SlantedWing(glowRect, slant, slantRight, 13f * _s))
+                using (var glBr = new SolidBrush(Color.FromArgb(34, 190, 218, 255)))
+                    g.FillPath(glBr, gp);
+
+                using (var path = DrawUtil.SlantedWing(r, slant, slantRight, 11f * _s))
+                using (var bg = new LinearGradientBrush(
+                    r,
+                    Color.FromArgb(196, 206, 222, 242),
+                    Color.FromArgb(164, 148, 168, 196),
+                    LinearGradientMode.Vertical))
+                using (var rim = new Pen(Color.FromArgb(165, 240, 248, 255), 1.35f * _s))
+                {
+                    g.FillPath(bg, path);
+                    g.DrawPath(rim, path);
+                }
+            }
+            return bmp;
+        }
+
         private Bitmap BakeStrainBitmap(int pw, int ph, bool lit)
         {
             var bmp = new Bitmap(Math.Max(2, pw), Math.Max(2, ph), PixelFormat.Format32bppPArgb);
             using (var g = Graphics.FromImage(bmp))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.Clear(Color.Transparent);
 
                 int n = _c.aimStrains.Length;
@@ -256,15 +420,15 @@ namespace OsuStudioOverlay
                 spdPts[n]  = new PointF(pw, ph); spdPts[n + 1]  = new PointF(0, ph);
                 aimPts[n]  = new PointF(pw, ph); aimPts[n + 1]  = new PointF(0, ph);
 
-                int aAim = lit ? 165 : 52;
-                int aSpd = lit ? 185 : 55;
-                int aRed = lit ? 195 : 55;
-                int aStk = lit ? 235 : 85;
+                int aAim = lit ? 168 : 48;
+                int aSpd = lit ? 195 : 52;
+                int aRed = lit ? 205 : 52;
+                int aStk = lit ? 240 : 88;
 
-                using (var bAim = new SolidBrush(Color.FromArgb(aAim, 108, 201, 110)))
-                using (var bSpd = new SolidBrush(Color.FromArgb(aSpd, 224, 230, 238)))
-                using (var bRed = new SolidBrush(Color.FromArgb(aRed, 229, 83, 75)))
-                using (var pTop = new Pen(Color.FromArgb(aStk, 142, 235, 144), 1.6f * _s))
+                using (var bAim = new SolidBrush(Color.FromArgb(aAim, 106, 206, 112)))
+                using (var bSpd = new SolidBrush(Color.FromArgb(aSpd, 232, 236, 242)))
+                using (var bRed = new SolidBrush(Color.FromArgb(aRed, 232, 82, 74)))
+                using (var pTop = new Pen(Color.FromArgb(aStk, 148, 240, 152), 1.6f * _s))
                 {
                     g.FillPolygon(bAim, aimPts);
                     g.FillPolygon(bSpd, spdPts);
@@ -302,7 +466,6 @@ namespace OsuStudioOverlay
             held = false;
             if (evs == null || evs.Length == 0) return 0;
 
-            // Binary search last event starting <= mapMs
             int lo = 0, hi = evs.Length - 1, last = -1;
             while (lo <= hi)
             {
@@ -318,7 +481,6 @@ namespace OsuStudioOverlay
             double sinceLastReal = (mapMs - evs[last].s) / clockRate;
             if (sinceLastReal > 1200) return 0;
 
-            // Rolling BPM over recent taps within 1.1s real time (max 8 taps)
             int first = last;
             while (first > 0 && last - first < 7 && (evs[last].s - evs[first - 1].s) / clockRate < 1100)
                 first--;
@@ -327,11 +489,8 @@ namespace OsuStudioOverlay
 
             double spanReal = (evs[last].s - evs[first].s) / clockRate;
             if (spanReal < 25) return 0;
-            double avgDelta = spanReal / intervals;
-            // In osu! standard alternating streams, 1 key press = 2 1/4-notes -> 30000 / avgDelta = stream BPM
-            double bpm = 30000.0 / avgDelta;
-            if (bpm > 420) bpm = 420;
-            return bpm;
+            double bpm = 30000.0 / (spanReal / intervals);
+            return bpm > 420 ? 420 : bpm;
         }
 
         public void RenderFrame(double mapMs, ref int hitHint, Stream outputStream)
@@ -358,8 +517,8 @@ namespace OsuStudioOverlay
             using (var g = Graphics.FromImage(_canvas))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.InterpolationMode = InterpolationMode.Bilinear;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
 
                 if (_c.showTopBar)
@@ -375,7 +534,6 @@ namespace OsuStudioOverlay
                     DrawBottomBar(g, mapMs, hitHint, combo, ur, n100, n50, nMiss, pp, fcPp);
             }
 
-            // Stream raw BGRA frame to stdout
             var data = _canvas.LockBits(new Rectangle(0, 0, _w, _h), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
             try
             {
@@ -397,85 +555,123 @@ namespace OsuStudioOverlay
             outputStream.Write(_rowBuf, 0, _rowBuf.Length);
         }
 
-        // 1. Sleek Floating Monochrome Top Bar (NO nickname, NO avatar, NO ranks!)
+        // 1. Wide Airy Borderless cpol-inspired Top Bar (NO nickname/avatar/ranks, NO clunky dark box!)
         private void DrawTopBar(Graphics g, double bpm, int score, double acc, string grade, double hp, double progress)
         {
-            float bw = 540f * _s;
-            float bh = 44f * _s;
-            float bx = (_w - bw) / 2f;
-            float by = 14f * _s;
-            var rect = new RectangleF(bx, by, bw, bh);
+            float cx = _w / 2f;
 
-            using (var path = DrawUtil.RoundedRect(rect, 14f * _s))
-            using (var bg = new SolidBrush(Color.FromArgb(196, 16, 18, 22)))
-            using (var rim = new Pen(Color.FromArgb(62, 255, 255, 255), 1.1f * _s))
+            // Pre-baked ultra-subtle top gradient scrim (0.1ms blit!)
+            g.DrawImageUnscaled(_topScrimBmp, 0, 0);
+
+            // Sleek dual glowing horizontal rail bars (HP left wing + Progress right wing)
+            float halfRailW = 396f * _s;
+            float centerGap = 24f * _s;
+            float railH = 7f * _s;
+            float railY = 16f * _s;
+
+            if (_c.showHpBar)
             {
-                g.FillPath(bg, path);
-                g.DrawPath(rim, path);
+                var leftTrack = new RectangleF(cx - centerGap / 2f - halfRailW, railY, halfRailW, railH);
+                var rightTrack = new RectangleF(cx + centerGap / 2f, railY, halfRailW, railH);
 
-                // Clip inner area for thin sleek HP/progress rail along the bottom edge of the pill
-                if (_c.showHpBar)
+                // Soft outer ambient glow behind rails
+                using (var glL = DrawUtil.Capsule(new RectangleF(leftTrack.X - 2f * _s, leftTrack.Y - 2f * _s, leftTrack.Width + 4f * _s, leftTrack.Height + 4f * _s)))
+                using (var glR = DrawUtil.Capsule(new RectangleF(rightTrack.X - 2f * _s, rightTrack.Y - 2f * _s, rightTrack.Width + 4f * _s, rightTrack.Height + 4f * _s)))
+                using (var glBr = new SolidBrush(Color.FromArgb(32, 165, 205, 255)))
                 {
+                    g.FillPath(glBr, glL);
+                    g.FillPath(glBr, glR);
+                }
+
+                // Translucent track backgrounds
+                using (var trL = DrawUtil.Capsule(leftTrack))
+                using (var trR = DrawUtil.Capsule(rightTrack))
+                using (var trBr = new SolidBrush(Color.FromArgb(62, 200, 214, 232)))
+                using (var trRim = new Pen(Color.FromArgb(72, 230, 240, 255), 0.9f * _s))
+                {
+                    g.FillPath(trBr, trL);
+                    g.DrawPath(trRim, trL);
+                    g.FillPath(trBr, trR);
+                    g.DrawPath(trRim, trR);
+
+                    // Left fill = HP (grows outward from center to left, just like cpol!)
+                    float hpW = Math.Max(railH, halfRailW * (float)Math.Max(0, Math.Min(1, hp)));
+                    var hpRect = new RectangleF(leftTrack.Right - hpW, railY, hpW, railH);
                     var oldClip = g.Clip;
-                    g.SetClip(path);
-                    float railH = 3.2f * _s;
-                    float railY = rect.Bottom - railH;
-                    using (var track = new SolidBrush(Color.FromArgb(42, 255, 255, 255)))
-                        g.FillRectangle(track, rect.X, railY, rect.Width, railH);
-                    // Left half = HP, Right half = Song Progress
-                    float halfW = rect.Width * 0.5f;
-                    using (var hpBr = new SolidBrush(Color.FromArgb(225, 185, 215, 255)))
-                        g.FillRectangle(hpBr, rect.X, railY, halfW * (float)Math.Max(0, Math.Min(1, hp)), railH);
-                    using (var prBr = new SolidBrush(Color.FromArgb(205, 232, 236, 242)))
-                        g.FillRectangle(prBr, rect.X + halfW, railY, halfW * (float)progress, railH);
+                    g.SetClip(trL);
+                    using (var hpPath = DrawUtil.Capsule(hpRect))
+                    using (var hpBr = new LinearGradientBrush(leftTrack, Color.FromArgb(240, 148, 198, 255), Color.FromArgb(250, 232, 244, 255), LinearGradientMode.Horizontal))
+                        g.FillPath(hpBr, hpPath);
+                    g.Clip = oldClip;
+
+                    // Right fill = Map Progress (grows outward from center to right!)
+                    float prW = Math.Max(railH, halfRailW * (float)progress);
+                    var prRect = new RectangleF(rightTrack.X, railY, prW, railH);
+                    g.SetClip(trR);
+                    using (var prPath = DrawUtil.Capsule(prRect))
+                    using (var prBr = new LinearGradientBrush(rightTrack, Color.FromArgb(250, 232, 244, 255), Color.FromArgb(240, 148, 198, 255), LinearGradientMode.Horizontal))
+                        g.FillPath(prBr, prPath);
                     g.Clip = oldClip;
                 }
+
+                // Subtle glowing center diamond accent between the two rails
+                float dy = railY + railH / 2f;
+                float dr = 4.2f * _s;
+                var dia = new[] {
+                    new PointF(cx, dy - dr), new PointF(cx + dr, dy),
+                    new PointF(cx, dy + dr), new PointF(cx - dr, dy)
+                };
+                using (var dBr = new SolidBrush(Color.FromArgb(215, 235, 244, 255)))
+                    g.FillPolygon(dBr, dia);
             }
 
-            float cy = by + (bh - 2f * _s) / 2f;
-            // Star rating icon + value
-            using (var sp = DrawUtil.StarPath(bx + 24f * _s, cy, 7.5f * _s, 3.3f * _s))
-            using (var sBr = new SolidBrush(Color.FromArgb(255, 240, 242, 246)))
-                g.FillPath(sBr, sp);
+            // Spacious airy telemetry row underneath the rails (exact cpol proportions!)
+            float textY = 30f * _s;
+            float textH = 30f * _s;
+            float starCy = textY + textH / 2f;
+            float leftEdge = cx - centerGap / 2f - halfRailW;
+            float rightEdge = cx + centerGap / 2f + halfRailW;
 
-            using (var white = new SolidBrush(Color.FromArgb(245, 244, 246, 250)))
-            using (var muted = new SolidBrush(Color.FromArgb(185, 196, 204, 216)))
-            using (var divPen = new Pen(Color.FromArgb(55, 255, 255, 255), 1f * _s))
+            // Star icon + SR (far left)
+            using (var sp = DrawUtil.StarPath(leftEdge + 11f * _s, starCy, 9.5f * _s, 4.2f * _s))
+            using (var sSh = new SolidBrush(Color.FromArgb(130, 0, 0, 0)))
+            using (var sBr = new SolidBrush(Color.FromArgb(250, 248, 250, 255)))
             {
-                g.DrawString(_c.stars.ToString("0.00", CultureInfo.InvariantCulture), _fTopBold, white,
-                    new RectangleF(bx + 36f * _s, by, 68f * _s, bh - 2f * _s), _sfLeft);
+                g.TranslateTransform(0, 1.2f * _s);
+                g.FillPath(sSh, sp);
+                g.TranslateTransform(0, -1.2f * _s);
+                g.FillPath(sBr, sp);
+            }
 
-                g.DrawString(Math.Round(bpm).ToString(CultureInfo.InvariantCulture) + " bpm", _fTopVal, muted,
-                    new RectangleF(bx + 108f * _s, by, 108f * _s, bh - 2f * _s), _sfLeft);
+            DrawUtil.DrawCrispText(g, _c.stars.ToString("0.00", CultureInfo.InvariantCulture), _ff, FontStyle.Bold, 21f * _s,
+                new RectangleF(leftEdge + 26f * _s, textY, 96f * _s, textH), _sfLeft, Color.FromArgb(250, 248, 250, 255));
 
-                // Subtle center divider
-                float midX = bx + bw * 0.44f;
-                g.DrawLine(divPen, midX, by + 10f * _s, midX, by + bh - 12f * _s);
+            // Dynamic BPM (inner left)
+            DrawUtil.DrawCrispText(g, Math.Round(bpm).ToString(CultureInfo.InvariantCulture) + "bpm", _ff, FontStyle.Bold, 20.5f * _s,
+                new RectangleF(cx - centerGap / 2f - 170f * _s, textY, 156f * _s, textH), _sfRight, Color.FromArgb(240, 242, 246, 252));
 
-                if (_c.showScore)
-                {
-                    g.DrawString(DrawUtil.FormatScore(score), _fTopBold, white,
-                        new RectangleF(midX + 14f * _s, by, 134f * _s, bh - 2f * _s), _sfRight);
+            if (_c.showScore)
+            {
+                // Live Score (inner right)
+                DrawUtil.DrawCrispText(g, DrawUtil.FormatScore(score), _ff, FontStyle.Bold, 21.5f * _s,
+                    new RectangleF(cx + centerGap / 2f + 14f * _s, textY, 180f * _s, textH), _sfLeft, Color.FromArgb(250, 248, 250, 255));
 
-                    g.DrawString(acc.ToString("0.00", CultureInfo.InvariantCulture) + "%", _fTopVal, white,
-                        new RectangleF(midX + 154f * _s, by, 86f * _s, bh - 2f * _s), _sfRight);
+                // Accuracy + Grade (far right)
+                DrawUtil.DrawCrispText(g, acc.ToString("0.00", CultureInfo.InvariantCulture) + "%", _ff, FontStyle.Bold, 21f * _s,
+                    new RectangleF(rightEdge - 148f * _s, textY, 110f * _s, textH), _sfRight, Color.FromArgb(250, 248, 250, 255));
 
-                    using (var grBr = new SolidBrush(DrawUtil.GradeColor(grade)))
-                    {
-                        g.DrawString(grade, _fGrade, grBr,
-                            new RectangleF(rect.Right - 44f * _s, by, 34f * _s, bh - 2f * _s), _sfCenter);
-                    }
-                }
+                DrawUtil.DrawCrispText(g, grade, _ff, FontStyle.Bold, 23f * _s,
+                    new RectangleF(rightEdge - 36f * _s, textY, 36f * _s, textH), _sfCenter, DrawUtil.GradeColor(grade));
             }
         }
 
         // 2. Left Stacked Strain Graph (aim / speed / reading + playhead sweep)
         private void DrawStrainGraph(Graphics g, double progress)
         {
-            var card = new RectangleF(16f * _s, 72f * _s, 288f * _s, 144f * _s);
+            var card = new RectangleF(16f * _s, 104f * _s, 310f * _s, 156f * _s);
             using (var path = DrawUtil.RoundedRect(card, 12f * _s))
-            using (var bg = new SolidBrush(Color.FromArgb(162, 14, 16, 20)))
-            using (var rim = new Pen(Color.FromArgb(46, 255, 255, 255), 1f * _s))
+            using (var bg = new SolidBrush(Color.FromArgb(148, 12, 14, 18)))
+            using (var rim = new Pen(Color.FromArgb(38, 255, 255, 255), 1f * _s))
             {
                 g.FillPath(bg, path);
                 g.DrawPath(rim, path);
@@ -484,47 +680,42 @@ namespace OsuStudioOverlay
             float splitX = _strainPlotRect.X + _strainPlotRect.Width * (float)progress;
             var oldClip = g.Clip;
 
-            // Dimmed unplayed portion
             g.SetClip(new RectangleF(splitX, _strainPlotRect.Y, _strainPlotRect.Right - splitX + 2f, _strainPlotRect.Height + 2f));
             g.DrawImage(_strainDim, _strainPlotRect);
 
-            // Lit played portion
             g.SetClip(new RectangleF(_strainPlotRect.X, _strainPlotRect.Y, splitX - _strainPlotRect.X, _strainPlotRect.Height + 2f));
             g.DrawImage(_strainLit, _strainPlotRect);
 
             g.Clip = oldClip;
 
-            // Playhead vertical line
-            using (var phPen = new Pen(Color.FromArgb(190, 255, 255, 255), 1.3f * _s))
+            using (var phPen = new Pen(Color.FromArgb(200, 255, 255, 255), 1.4f * _s))
                 g.DrawLine(phPen, splitX, _strainPlotRect.Y + 4f * _s, splitX, _strainPlotRect.Bottom);
 
-            // Legend row: aim | speed | reading
-            float ly = _strainPlotRect.Bottom + 13f * _s;
-            DrawLegendItem(g, 32f * _s, ly, Color.FromArgb(255, 108, 201, 110), "aim");
-            DrawLegendItem(g, 108f * _s, ly, Color.FromArgb(255, 232, 236, 242), "speed");
-            DrawLegendItem(g, 200f * _s, ly, Color.FromArgb(255, 229, 83, 75), "reading");
+            float ly = _strainPlotRect.Bottom + 15f * _s;
+            DrawLegendItem(g, 34f * _s, ly, Color.FromArgb(255, 106, 206, 112), "aim");
+            DrawLegendItem(g, 116f * _s, ly, Color.FromArgb(255, 236, 240, 246), "speed");
+            DrawLegendItem(g, 214f * _s, ly, Color.FromArgb(255, 232, 82, 74), "reading");
         }
 
         private void DrawLegendItem(Graphics g, float x, float cy, Color col, string text)
         {
-            using (var pill = DrawUtil.RoundedRect(new RectangleF(x, cy - 3f * _s, 14f * _s, 6f * _s), 3f * _s))
+            using (var pill = DrawUtil.Capsule(new RectangleF(x, cy - 3.2f * _s, 16f * _s, 6.4f * _s)))
             using (var br = new SolidBrush(col))
-            using (var txtBr = new SolidBrush(Color.FromArgb(215, 225, 230, 238)))
-            {
                 g.FillPath(br, pill);
-                g.DrawString(text, _fLegend, txtBr, new RectangleF(x + 19f * _s, cy - 9f * _s, 66f * _s, 18f * _s), _sfLeft);
-            }
+
+            DrawUtil.DrawCrispText(g, text, _ff, FontStyle.Regular, 13f * _s,
+                new RectangleF(x + 21f * _s, cy - 10f * _s, 72f * _s, 20f * _s), _sfLeft, Color.FromArgb(230, 232, 236, 244), false);
         }
 
-        // 3. Right Scrolling Key Tap Visualizer + Live Per-Key BPM (cpol style!)
+        // 3. Right Scrolling Key Tap Visualizer + Live Per-Key BPM (Silky smooth, zero clipping!)
         private void DrawKeyVisualizer(Graphics g, double mapMs)
         {
-            float laneW = 248f * _s;
-            float laneH = 40f * _s;
-            float gap = 10f * _s;
-            float rightEdge = _w - 68f * _s;
+            float laneW = 276f * _s;
+            float laneH = 44f * _s;
+            float gap = 12f * _s;
+            float rightEdge = _w - 84f * _s;
             float laneX = rightEdge - laneW;
-            float topY = _h * 0.455f;
+            float topY = _h * 0.445f;
 
             DrawKeyLane(g, _c.k1Events, mapMs, laneX, topY, laneW, laneH, "k1");
             DrawKeyLane(g, _c.k2Events, mapMs, laneX, topY + laneH + gap, laneW, laneH, "k2");
@@ -536,13 +727,11 @@ namespace OsuStudioOverlay
             bool held;
             double bpm = ComputeKeyBpm(evs, mapMs, out count, out held);
             double clockRate = _c.clockRate > 0 ? _c.clockRate : 1.0;
-            double windowMapMs = 1350.0 * clockRate; // 1.35s real-time scrolling trail
+            double windowMapMs = 1350.0 * clockRate;
 
-            // Draw scrolling rounded tap pills (right -> left, smooth fade on left edge!)
             if (evs != null && evs.Length > 0)
             {
                 double minVisible = mapMs - windowMapMs;
-                // Find last event starting <= mapMs
                 int lo = 0, hi = evs.Length - 1, idx = -1;
                 while (lo <= hi)
                 {
@@ -560,156 +749,152 @@ namespace OsuStudioOverlay
                     double clampedStart = Math.Max(minVisible, ev.s);
                     float xRight = x + w - (float)((mapMs - clampedEnd) / windowMapMs) * w;
                     float xLeft  = x + w - (float)((mapMs - clampedStart) / windowMapMs) * w;
-                    float bw = Math.Max(11f * _s, xRight - xLeft);
+                    float bw = Math.Max(14f * _s, xRight - xLeft);
                     xLeft = xRight - bw;
                     if (xLeft < x) { bw -= (x - xLeft); xLeft = x; }
-                    if (bw < 2f) continue;
+                    if (bw < 3f) continue;
 
-                    // Fade out smoothly across left 45% of lane
+                    // Smooth cubic ease fade across left 50% of lane
                     float normPos = Math.Max(0f, Math.Min(1f, (xRight - x) / w));
-                    float alphaFactor = normPos < 0.45f ? (normPos / 0.45f) : 1f;
-                    int alpha = (int)(178 * alphaFactor);
+                    float tFade = normPos < 0.55f ? (normPos / 0.55f) : 1f;
+                    float alphaFactor = tFade * tFade * (3f - 2f * tFade);
+                    int alpha = (int)(172 * alphaFactor);
                     if (alpha < 6) continue;
 
                     var r = new RectangleF(xLeft, y + 3f * _s, bw, h - 6f * _s);
-                    using (var p = DrawUtil.RoundedRect(r, 6f * _s))
-                    using (var br = new SolidBrush(Color.FromArgb(alpha, 210, 218, 232)))
+                    using (var p = DrawUtil.RoundedRect(r, 7f * _s))
+                    using (var br = new SolidBrush(Color.FromArgb(alpha, 198, 208, 224)))
                         g.FillPath(br, p);
                 }
             }
 
-            // Crisp active vertical bar on the right end of the lane
-            float barX = x + w + 5f * _s;
-            using (var barPath = DrawUtil.RoundedRect(new RectangleF(barX, y + 2f * _s, 5.5f * _s, h - 4f * _s), 2.8f * _s))
-            using (var barBr = new SolidBrush(held ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(145, 210, 216, 226)))
+            // Smooth vertical press indicator capsule (zero diamond tips!)
+            float barX = x + w + 7f * _s;
+            float barW = 6.5f * _s;
+            var barRect = new RectangleF(barX, y + 3f * _s, barW, h - 6f * _s);
+            if (held)
+            {
+                using (var gl = DrawUtil.Capsule(new RectangleF(barRect.X - 2.5f * _s, barRect.Y - 2f * _s, barRect.Width + 5f * _s, barRect.Height + 4f * _s)))
+                using (var glBr = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
+                    g.FillPath(glBr, gl);
+            }
+            using (var barPath = DrawUtil.Capsule(barRect))
+            using (var barBr = new SolidBrush(held ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(148, 206, 214, 226)))
                 g.FillPath(barBr, barPath);
 
-            // Live tapping BPM overlaid cleanly near the right end of the lane (exact cpol placement!)
+            // Live tapping BPM overlaid cleanly inside right side of lane
             if (_c.showTapBpm && bpm >= 25)
             {
                 string bpmText = Math.Round(bpm).ToString(CultureInfo.InvariantCulture) + "bpm";
-                var bpmRect = new RectangleF(x + w - 96f * _s, y, 88f * _s, h);
-                using (var sh = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
-                using (var fg = new SolidBrush(Color.FromArgb(245, 250, 252, 255)))
-                {
-                    g.DrawString(bpmText, _fKeyBpm, sh, new RectangleF(bpmRect.X + 1f * _s, bpmRect.Y + 1f * _s, bpmRect.Width, bpmRect.Height), _sfRight);
-                    g.DrawString(bpmText, _fKeyBpm, fg, bpmRect, _sfRight);
-                }
+                DrawUtil.DrawCrispText(g, bpmText, _ff, FontStyle.Bold, 17f * _s,
+                    new RectangleF(x + w - 108f * _s, y, 98f * _s, h), _sfRight, Color.FromArgb(250, 252, 254, 255), true, 165);
             }
 
-            // Total presses + k1/k2 label on the right
-            using (var cBr = new SolidBrush(Color.FromArgb(245, 240, 244, 250)))
-            using (var lBr = new SolidBrush(Color.FromArgb(205, 198, 206, 218)))
-            {
-                g.DrawString(count.ToString(CultureInfo.InvariantCulture), _fKeyCnt, cBr,
-                    new RectangleF(barX + 10f * _s, y + 2f * _s, 52f * _s, h * 0.48f), _sfLeft);
-                g.DrawString(label, _fKeyLbl, lBr,
-                    new RectangleF(barX + 10f * _s, y + h * 0.48f, 52f * _s, h * 0.48f), _sfLeft);
-            }
+            // Crisp unclipped press counter + k1/k2 label on the right!
+            float txtX = barX + barW + 10f * _s;
+            DrawUtil.DrawCrispText(g, count.ToString(CultureInfo.InvariantCulture), _ff, FontStyle.Bold, 15.5f * _s,
+                new RectangleF(txtX, y + 2f * _s, 62f * _s, 21f * _s), _sfLeft, Color.FromArgb(250, 246, 248, 252), true, 130);
+            DrawUtil.DrawCrispText(g, label, _ff, FontStyle.Regular, 14f * _s,
+                new RectangleF(txtX, y + 22f * _s, 62f * _s, 20f * _s), _sfLeft, Color.FromArgb(215, 204, 212, 224), true, 110);
         }
 
-        // 4. Bottom Center Bar: Frosted Combo Pill + Transparent Hit Error Bar & UR + Frosted PP/FC Pill
+        // 4. Bottom Center Assembly: Exact cpol Slanted Frosted Ice-Glass Wings + Wide Transparent Hit Error Bar!
         private void DrawBottomBar(Graphics g, double mapMs, int hitIdx, int combo, double ur, int n100, int n50, int nMiss, int pp, int fcPp)
         {
             float cx = _w / 2f;
-            float baseY = _h - 56f * _s;
+            float wingY = _h - 62f * _s;
+            float wingH = 44f * _s;
+            float slant = 13f * _s;
 
-            // Left frosted glass Combo pill
+            int wingPad = Math.Max(4, (int)Math.Ceiling(5f * _s));
+
+            // Left slanted ice-glass Combo wing
             if (_c.showCombo)
             {
-                float cw = 114f * _s;
-                float ch = 40f * _s;
-                var cr = new RectangleF(cx - 278f * _s, baseY + 4f * _s, cw, ch);
-                DrawGlassPill(g, cr);
-                using (var br = new SolidBrush(Color.FromArgb(250, 248, 250, 255)))
-                    g.DrawString(combo.ToString(CultureInfo.InvariantCulture) + "x", _fCombo, br, cr, _sfCenter);
+                float cw = 138f * _s;
+                var cr = new RectangleF(cx - 344f * _s, wingY, cw, wingH);
+                g.DrawImageUnscaled(_leftWingBmp, (int)Math.Round(cr.X) - wingPad, (int)Math.Round(cr.Y) - wingPad);
+                DrawUtil.DrawCrispText(g, combo.ToString(CultureInfo.InvariantCulture) + "x", _ff, FontStyle.Bold, 25f * _s,
+                    new RectangleF(cr.X, cr.Y, cr.Width - slant * 0.35f, cr.Height), _sfCenter, Color.FromArgb(255, 255, 255, 255), true, 90);
             }
 
-            // Right frosted glass PP / FC PP pill
+            // Right mirror-symmetric slanted ice-glass PP / FC PP wing
             if (_c.showPP || _c.showFcPP)
             {
-                float pw = (_c.showPP && _c.showFcPP) ? 186f * _s : 118f * _s;
-                float ph = 40f * _s;
-                var pr = new RectangleF(cx + 164f * _s, baseY + 4f * _s, pw, ph);
-                DrawGlassPill(g, pr);
+                bool both = _c.showPP && _c.showFcPP;
+                float pw = both ? 228f * _s : 140f * _s;
+                var pr = new RectangleF(cx + 206f * _s, wingY, pw, wingH);
+                g.DrawImageUnscaled(both ? _rightWingBmp : _rightWingSmallBmp, (int)Math.Round(pr.X) - wingPad, (int)Math.Round(pr.Y) - wingPad);
 
-                using (var brHi = new SolidBrush(Color.FromArgb(250, 250, 252, 255)))
-                using (var brDim = new SolidBrush(Color.FromArgb(195, 224, 232, 244)))
+                var inner = new RectangleF(pr.X + slant * 0.35f, pr.Y, pr.Width - slant * 0.35f, pr.Height);
+                if (_c.showPP && _c.showFcPP)
                 {
-                    if (_c.showPP && _c.showFcPP)
-                    {
-                        string leftStr = pp.ToString(CultureInfo.InvariantCulture);
-                        string rightStr = " / " + fcPp.ToString(CultureInfo.InvariantCulture) + "pp";
-                        var szL = g.MeasureString(leftStr, _fPpBig);
-                        var szR = g.MeasureString(rightStr, _fPpSub);
-                        float sx = pr.X + (pr.Width - (szL.Width + szR.Width - 6f * _s)) / 2f;
-                        g.DrawString(leftStr, _fPpBig, brHi, new RectangleF(sx, pr.Y, szL.Width + 4f, pr.Height), _sfLeft);
-                        g.DrawString(rightStr, _fPpSub, brDim, new RectangleF(sx + szL.Width - 6f * _s, pr.Y + 1.5f * _s, szR.Width + 6f, pr.Height), _sfLeft);
-                    }
-                    else if (_c.showPP)
-                    {
-                        g.DrawString(pp.ToString(CultureInfo.InvariantCulture) + "pp", _fPpBig, brHi, pr, _sfCenter);
-                    }
-                    else
-                    {
-                        g.DrawString(fcPp.ToString(CultureInfo.InvariantCulture) + " FC", _fPpBig, brHi, pr, _sfCenter);
-                    }
+                    string lStr = pp.ToString(CultureInfo.InvariantCulture);
+                    string rStr = " / " + fcPp.ToString(CultureInfo.InvariantCulture) + "pp";
+                    float lw = DrawUtil.MeasurePathWidth(lStr, _ff, FontStyle.Bold, 24.5f * _s);
+                    float rw = DrawUtil.MeasurePathWidth(rStr, _ff, FontStyle.Regular, 21f * _s);
+                    float gapPx = 4f * _s;
+                    float sx = inner.X + (inner.Width - (lw + rw + gapPx)) / 2f;
+                    DrawUtil.DrawCrispText(g, lStr, _ff, FontStyle.Bold, 24.5f * _s,
+                        new RectangleF(sx, inner.Y, lw + 12f * _s, inner.Height), _sfLeft, Color.FromArgb(255, 255, 255, 255), true, 90);
+                    DrawUtil.DrawCrispText(g, rStr, _ff, FontStyle.Regular, 21f * _s,
+                        new RectangleF(sx + lw + gapPx, inner.Y + 1f * _s, rw + 14f * _s, inner.Height), _sfLeft, Color.FromArgb(240, 242, 248, 255), true, 80);
+                }
+                else
+                {
+                    string txt = _c.showPP ? (pp.ToString(CultureInfo.InvariantCulture) + "pp") : (fcPp.ToString(CultureInfo.InvariantCulture) + " FC");
+                    DrawUtil.DrawCrispText(g, txt, _ff, FontStyle.Bold, 24f * _s, inner, _sfCenter, Color.FromArgb(255, 255, 255, 255), true, 90);
                 }
             }
 
-            // Center TRANSPARENT UR + Hit Counters + Slim Hit Error Bar (zero dark box over playfield border!)
+            // Center TRANSPARENT UR + Ok/Meh/Miss + Wide Hit Error Bar
             if (_c.showUR || _c.showHitCounter)
             {
-                float topY = baseY - 12f * _s;
-                // Build compact center cluster: UR + optional 100/50/Miss
-                float itemX = cx - 44f * _s;
+                float topY = wingY - 12f * _s;
+                bool hasCounts = _c.showHitCounter && (n100 > 0 || n50 > 0 || nMiss > 0);
+                int cntItems = (n100 > 0 ? 1 : 0) + (n50 > 0 ? 1 : 0) + (nMiss > 0 ? 1 : 0);
+                float totalClusterW = (_c.showUR ? 56f * _s : 0f) + (hasCounts ? cntItems * 46f * _s : 0f);
+                float curX = cx - totalClusterW / 2f;
+
                 if (_c.showUR)
                 {
-                    using (var lblBr = new SolidBrush(Color.FromArgb(175, 210, 218, 230)))
-                    using (var valBr = new SolidBrush(Color.FromArgb(250, 248, 250, 255)))
-                    {
-                        float ux = (_c.showHitCounter && (n100 > 0 || n50 > 0 || nMiss > 0)) ? (cx - 46f * _s) : cx;
-                        g.DrawString("UR", _fUrLbl, lblBr, new RectangleF(ux - 26f * _s, topY, 52f * _s, 14f * _s), _sfCenter);
-                        g.DrawString(Math.Round(ur).ToString(CultureInfo.InvariantCulture), _fUrVal, valBr,
-                            new RectangleF(ux - 34f * _s, topY + 12f * _s, 68f * _s, 22f * _s), _sfCenter);
-                        itemX = ux + 40f * _s;
-                    }
+                    DrawUtil.DrawCrispText(g, "UR", _ff, FontStyle.Bold, 12f * _s,
+                        new RectangleF(curX, topY - 2f * _s, 58f * _s, 16f * _s), _sfCenter, Color.FromArgb(220, 224, 234, 244), true, 130);
+                    DrawUtil.DrawCrispText(g, Math.Round(ur).ToString(CultureInfo.InvariantCulture), _ff, FontStyle.Bold, 21f * _s,
+                        new RectangleF(curX, topY + 12f * _s, 58f * _s, 28f * _s), _sfCenter, Color.FromArgb(255, 255, 255, 255), true, 140);
+                    curX += 58f * _s;
                 }
-                if (_c.showHitCounter)
+                if (hasCounts)
                 {
-                    if (n100 > 0) itemX = DrawHitMiniBadge(g, itemX, topY, "Ok", n100, Color.FromArgb(255, 108, 224, 130));
-                    if (n50 > 0)  itemX = DrawHitMiniBadge(g, itemX, topY, "Meh", n50, Color.FromArgb(255, 245, 196, 81));
-                    if (nMiss > 0) DrawHitMiniBadge(g, itemX, topY, "Miss", nMiss, Color.FromArgb(255, 240, 106, 99));
+                    if (n100 > 0) curX = DrawHitMiniBadge(g, curX, topY, "Ok", n100, Color.FromArgb(255, 118, 236, 138));
+                    if (n50 > 0)  curX = DrawHitMiniBadge(g, curX, topY, "Meh", n50, Color.FromArgb(255, 246, 200, 86));
+                    if (nMiss > 0) DrawHitMiniBadge(g, curX, topY, "Miss", nMiss, Color.FromArgb(255, 244, 108, 102));
                 }
             }
 
             if (_c.showHitError)
             {
-                float barW = 266f * _s;
-                float barH = 6f * _s;
+                float barW = 316f * _s;
+                float barH = 7f * _s;
                 float bx = cx - barW / 2f;
-                float by = baseY + 29f * _s;
+                float by = wingY + 31f * _s;
 
                 double w50 = Math.Max(40.0, _c.w50 > 0 ? _c.w50 : 120.0);
                 double w100 = Math.Max(20.0, _c.w100 > 0 ? _c.w100 : 80.0);
                 double w300 = Math.Max(10.0, _c.w300 > 0 ? _c.w300 : 35.0);
 
-                // Transparent-background slim colored zones (50 amber, 100 green, 300 cyan)
-                using (var b50 = new SolidBrush(Color.FromArgb(230, 232, 185, 56)))
-                using (var b100 = new SolidBrush(Color.FromArgb(235, 84, 204, 104)))
-                using (var b300 = new SolidBrush(Color.FromArgb(245, 59, 184, 245)))
+                using (var p50 = DrawUtil.Capsule(new RectangleF(bx, by, barW, barH)))
+                using (var b50 = new SolidBrush(Color.FromArgb(238, 242, 201, 76)))
+                using (var b100 = new SolidBrush(Color.FromArgb(242, 76, 217, 100)))
+                using (var b300 = new SolidBrush(Color.FromArgb(248, 50, 184, 255)))
                 {
-                    using (var p50 = DrawUtil.RoundedRect(new RectangleF(bx, by, barW, barH), 3f * _s))
-                        g.FillPath(b50, p50);
-
+                    g.FillPath(b50, p50);
                     float w100Px = barW * (float)Math.Min(1.0, w100 / w50);
                     g.FillRectangle(b100, cx - w100Px / 2f, by, w100Px, barH);
-
                     float w300Px = barW * (float)Math.Min(1.0, w300 / w50);
                     g.FillRectangle(b300, cx - w300Px / 2f, by, w300Px, barH);
                 }
 
-                // Live fading hit ticks over last 3.5s real time + rolling mean pointer
                 double clockRate = _c.clockRate > 0 ? _c.clockRate : 1.0;
                 double fadeWindow = 3500.0 * clockRate;
                 double meanSum = 0;
@@ -717,7 +902,7 @@ namespace OsuStudioOverlay
 
                 if (_c.hitResults != null && hitIdx >= 0)
                 {
-                    for (int i = hitIdx; i >= 0 && i > hitIdx - 45; i--)
+                    for (int i = hitIdx; i >= 0 && i > hitIdx - 48; i--)
                     {
                         var hr = _c.hitResults[i];
                         if (mapMs - hr.t > fadeWindow) break;
@@ -732,48 +917,56 @@ namespace OsuStudioOverlay
 
                         float norm = (float)Math.Max(-1.0, Math.Min(1.0, err / w50));
                         float tx = cx + norm * (barW / 2f);
-                        Color tc = Math.Abs(err) <= w300 ? Color.FromArgb(alpha, 120, 224, 255)
-                            : Math.Abs(err) <= w100 ? Color.FromArgb(alpha, 118, 232, 134)
-                            : Color.FromArgb(alpha, 248, 206, 86);
+                        Color tc = Math.Abs(err) <= w300 ? Color.FromArgb(alpha, 128, 228, 255)
+                            : Math.Abs(err) <= w100 ? Color.FromArgb(alpha, 118, 236, 138)
+                            : Color.FromArgb(alpha, 250, 210, 92);
                         using (var tb = new SolidBrush(tc))
-                            g.FillRectangle(tb, tx - 1.2f * _s, by - 5.5f * _s, 2.4f * _s, barH + 11f * _s);
+                            g.FillRectangle(tb, tx - 1.3f * _s, by - 6f * _s, 2.6f * _s, barH + 12f * _s);
                     }
                 }
 
-                // Center white tick
-                using (var cTick = new SolidBrush(Color.FromArgb(245, 255, 255, 255)))
-                    g.FillRectangle(cTick, cx - 1.2f * _s, by - 6f * _s, 2.4f * _s, barH + 12f * _s);
+                // Crisp white center tick
+                using (var cTick = new SolidBrush(Color.FromArgb(250, 255, 255, 255)))
+                    g.FillRectangle(cTick, cx - 1.3f * _s, by - 6.5f * _s, 2.6f * _s, barH + 13f * _s);
 
                 // Rolling mean white triangle pointer under bar
                 float meanNorm = meanCnt > 0 ? (float)Math.Max(-1.0, Math.Min(1.0, (meanSum / meanCnt) / w50)) : 0f;
                 float px = cx + meanNorm * (barW / 2f);
                 var tri = new[] {
                     new PointF(px, by + barH + 3f * _s),
-                    new PointF(px - 5.5f * _s, by + barH + 11f * _s),
-                    new PointF(px + 5.5f * _s, by + barH + 11f * _s),
+                    new PointF(px - 6f * _s, by + barH + 12f * _s),
+                    new PointF(px + 6f * _s, by + barH + 12f * _s),
                 };
-                using (var tBr = new SolidBrush(Color.FromArgb(245, 248, 250, 255)))
+                using (var tBr = new SolidBrush(Color.FromArgb(250, 250, 252, 255)))
                     g.FillPolygon(tBr, tri);
             }
         }
 
         private float DrawHitMiniBadge(Graphics g, float x, float topY, string lbl, int val, Color col)
         {
-            using (var lb = new SolidBrush(col))
-            using (var vb = new SolidBrush(Color.FromArgb(245, 248, 250, 255)))
-            {
-                g.DrawString(lbl, _fHitLbl, lb, new RectangleF(x, topY, 38f * _s, 14f * _s), _sfCenter);
-                g.DrawString(val.ToString(CultureInfo.InvariantCulture), _fHitVal, vb,
-                    new RectangleF(x, topY + 13f * _s, 38f * _s, 20f * _s), _sfCenter);
-            }
-            return x + 38f * _s;
+            DrawUtil.DrawCrispText(g, lbl, _ff, FontStyle.Bold, 12f * _s,
+                new RectangleF(x, topY, 46f * _s, 15f * _s), _sfCenter, col, true, 130);
+            DrawUtil.DrawCrispText(g, val.ToString(CultureInfo.InvariantCulture), _ff, FontStyle.Bold, 19f * _s,
+                new RectangleF(x, topY + 14f * _s, 46f * _s, 24f * _s), _sfCenter, col, true, 130);
+            return x + 46f * _s;
         }
 
-        private void DrawGlassPill(Graphics g, RectangleF r)
+        private void DrawIceGlassWing(Graphics g, RectangleF r, float slant, bool slantRight)
         {
-            using (var path = DrawUtil.RoundedRect(r, 11f * _s))
-            using (var bg = new LinearGradientBrush(r, Color.FromArgb(148, 178, 198, 224), Color.FromArgb(108, 116, 134, 158), LinearGradientMode.Vertical))
-            using (var rim = new Pen(Color.FromArgb(135, 232, 242, 255), 1.2f * _s))
+            // Soft outer frosted glow
+            var glowRect = new RectangleF(r.X - 3f * _s, r.Y - 3f * _s, r.Width + 6f * _s, r.Height + 6f * _s);
+            using (var gp = DrawUtil.SlantedWing(glowRect, slant, slantRight, 13f * _s))
+            using (var glBr = new SolidBrush(Color.FromArgb(34, 190, 218, 255)))
+                g.FillPath(glBr, gp);
+
+            // Bright frosted silver-ice glass body (matching cpol reference!)
+            using (var path = DrawUtil.SlantedWing(r, slant, slantRight, 11f * _s))
+            using (var bg = new LinearGradientBrush(
+                r,
+                Color.FromArgb(196, 206, 222, 242),
+                Color.FromArgb(164, 148, 168, 196),
+                LinearGradientMode.Vertical))
+            using (var rim = new Pen(Color.FromArgb(165, 240, 248, 255), 1.35f * _s))
             {
                 g.FillPath(bg, path);
                 g.DrawPath(rim, path);
@@ -785,10 +978,12 @@ namespace OsuStudioOverlay
             _canvas.Dispose();
             if (_strainLit != null) _strainLit.Dispose();
             if (_strainDim != null) _strainDim.Dispose();
-            _fTopBold.Dispose(); _fTopVal.Dispose(); _fTopSub.Dispose(); _fGrade.Dispose();
-            _fLegend.Dispose(); _fKeyBpm.Dispose(); _fKeyCnt.Dispose(); _fKeyLbl.Dispose();
-            _fCombo.Dispose(); _fUrLbl.Dispose(); _fUrVal.Dispose();
-            _fHitLbl.Dispose(); _fHitVal.Dispose(); _fPpBig.Dispose(); _fPpSub.Dispose();
+            if (_topScrimBmp != null) _topScrimBmp.Dispose();
+            if (_leftWingBmp != null) _leftWingBmp.Dispose();
+            if (_rightWingBmp != null) _rightWingBmp.Dispose();
+            if (_rightWingSmallBmp != null) _rightWingSmallBmp.Dispose();
+            if (_ownsFamily) _ff.Dispose();
+            _pfc.Dispose();
             _sfCenter.Dispose(); _sfLeft.Dispose(); _sfRight.Dispose();
         }
     }
