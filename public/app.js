@@ -5,8 +5,8 @@ let allSkins = [];
 let selectedReplay = null;
 let currentVideoPath = null;
 let isRendering = false;
-let pvMode = "gameplay"; // "gameplay" | "results"
-let hoverTempResults = false;
+let previewDebounce = null;
+let previewSeq = 0;
 
 function showToast(msg, ms = 3200) {
   const t = $("toast");
@@ -38,70 +38,28 @@ function escapeHtml(s) {
 }
 
 // ============================================================
-// LIVE INTERACTIVE 16:9 PREVIEW ENGINE
+// REAL DANSER-GO 16:9 FRAME PREVIEW ENGINE
 // ============================================================
-const PV_LABELS = {
-  specs: "Параметры видео и кодировщика",
-  motionBlur: "Motion Blur (след движения)",
-  results: "Экран результатов в конце видео",
-  bg: "Фон карты (затемнение и размытие)",
-  storyboard: "Сториборд карты",
-  videoBg: "Фоновое видео карты",
-  boundaries: "Рамка игрового поля (4:3)",
-  objects: "Цвета кругов и слайдеров",
-  slider: "Snaking Sliders (анимация слайдера)",
-  hitLighting: "Hit Lighting (свечение при клике)",
-  cursor: "Курсор и его размер",
-  ripples: "Cursor Ripples (круги от кликов)",
-  hud: "Весь HUD поверх геймплея",
-  hp: "Полоса HP (и режим Ignore Fails)",
-  score: "Счёт, точность и прогресс карты",
-  mods: "Иконки активных модов",
-  pp: "Живой PP-счётчик",
-  hitCounter: "Счётчик 100 / 50 / Miss",
-  sliderBreaks: "Счётчик SliderBreaks (SB)",
-  scoreboard: "Локальная таблица очков",
-  strain: "График сложности (Strain Graph)",
-  combo: "Счётчик комбо",
-  keys: "Нажатия клавиш (K1 / K2)",
-  aimError: "Aim Error Meter (разброс аима)",
-  hitError: "Hit Error Bar (точность тайминга)",
-  ur: "Unstable Rate (UR)",
-  audio: "Баланс громкости аудио",
-  timeline: "Таймлайн клипа и пропуск интро",
+const ZONES = {
+  full:       { left: "1%",  top: "2%",  width: "98%", height: "96%", label: "Весь экран" },
+  playfield:  { left: "15%", top: "3%",  width: "70%", height: "94%", label: "Игровое поле" },
+  hp:         { left: "0%",  top: "0%",  width: "35%", height: "11%", label: "Полоса HP" },
+  score:      { left: "75%", top: "0%",  width: "24%", height: "15%", label: "Счёт и точность" },
+  mods:       { left: "82%", top: "14%", width: "17%", height: "14%", label: "Иконки модов" },
+  pp:         { left: "0%",  top: "17%", width: "22%", height: "10%", label: "PP / FC PP" },
+  hitCounter: { left: "0%",  top: "24%", width: "18%", height: "8%",  label: "100 / 50 / Miss / SB" },
+  strain:     { left: "0%",  top: "31%", width: "13%", height: "12%", label: "График сложности" },
+  scoreboard: { left: "0%",  top: "41%", width: "16%", height: "28%", label: "Таблица очков" },
+  combo:      { left: "0%",  top: "84%", width: "16%", height: "15%", label: "Комбо" },
+  keys:       { left: "93%", top: "36%", width: "7%",  height: "32%", label: "Клавиши K1/K2" },
+  bpm:        { left: "82%", top: "44%", width: "13%", height: "12%", label: "BPM нажатий" },
+  aimError:   { left: "86%", top: "74%", width: "13%", height: "22%", label: "Aim Error Meter" },
+  hitError:   { left: "38%", top: "93%", width: "24%", height: "7%",  label: "Hit Error Bar" },
+  ur:         { left: "43%", top: "89%", width: "14%", height: "7%",  label: "Unstable Rate (UR)" },
 };
 
-const PV_TARGET_MAP = {
-  motionBlur: ["pvSlider", "pvCursorWrap"],
-  storyboard: ["pvStoryboard"],
-  videoBg: ["pvVideoBg"],
-  boundaries: ["pvBoundaries"],
-  objects: ["pvCircle1", "pvSlider"],
-  slider: ["pvSlider"],
-  hitLighting: ["pvHitLighting"],
-  cursor: ["pvCursorWrap"],
-  ripples: ["pvRipples"],
-  hp: ["pvHp"],
-  score: ["pvScore"],
-  mods: ["pvMods"],
-  pp: ["pvPP"],
-  hitCounter: ["pvHitCounter"],
-  sliderBreaks: ["pvSB"],
-  scoreboard: ["pvScoreboard"],
-  strain: ["pvStrain"],
-  combo: ["pvCombo"],
-  keys: ["pvKeys"],
-  aimError: ["pvAimError"],
-  hitError: ["pvHitError"],
-  ur: ["pvUR"],
-  audio: ["pvAudioBox"],
-  timeline: ["pvTimelineBox"],
-};
-
-function updatePreview() {
+function updateStaticIndicators() {
   const o = collectOptions();
-
-  // Spec pills
   const encLabel = o.encoder === "h264_nvenc" ? "NVENC H.264" : o.encoder === "hevc_nvenc" ? "NVENC HEVC" : "CPU x264";
   const mbChip = o.motionBlur ? `<span class="pv-spec-chip accent">MB ${o.mbMultiplier}x</span>` : "";
   $("pvSpecPills").innerHTML = `
@@ -111,93 +69,13 @@ function updatePreview() {
     ${mbChip}
   `;
 
-  // Background Dim & Blur
-  $("pvDim").style.opacity = (o.bgDim / 100).toFixed(2);
-  const blurPx = (o.bgBlur / 100) * 10;
-  $("pvBgLayer").style.filter = blurPx > 0 ? `blur(${blurPx.toFixed(1)}px)` : "none";
-
-  // Storyboard & Video BG
-  $("pvStoryboard").classList.toggle("pv-off", !o.showStoryboard);
-  $("pvVideoBg").classList.toggle("pv-off", !o.showVideo);
-
-  // Motion Blur visual effect
-  $("pvStage").classList.toggle("pv-stage-mb", o.motionBlur);
-
-  // Boundaries
-  $("pvBoundaries").classList.toggle("pv-off", !o.showPlayfieldBorder);
-
-  // Playfield Colors
-  const pf = $("pvPlayfield");
-  pf.classList.remove("colors-beatmap", "colors-danser");
-  if (o.useBeatmapColors) pf.classList.add("colors-beatmap");
-  else if (!o.useSkinColors) pf.classList.add("colors-danser");
-
-  // Snaking Sliders & Hit Lighting
-  $("pvSlider").classList.toggle("snaking", o.snakingIn);
-  $("pvHitLighting").classList.toggle("pv-off", !o.showHitLighting);
-
-  // Cursor Scale, Style & Ripples
-  const cw = $("pvCursorWrap");
-  cw.style.transform = `translate(-50%, -50%) scale(${o.cursorScale})`;
-  cw.classList.toggle("danser-cursor", !o.useSkinCursor);
-  $("pvRipples").classList.toggle("pv-off", !o.cursorRipples);
-
-  // Master HUD
-  const hudOn = o.showHud;
-  $("pvHud").classList.toggle("hud-off", !hudOn);
-
-  $("pvHp").classList.toggle("pv-off", !hudOn || !o.showHpBar);
-  $("pvNoFailBadge").classList.toggle("hidden", !o.ignoreFails);
-  $("pvScore").classList.toggle("pv-off", !hudOn || !o.showScore);
-  $("pvScoreNum").textContent = o.classicScore ? "18452100" : "00948210";
-  $("pvMods").classList.toggle("pv-off", !hudOn || !o.showMods);
-  $("pvPP").classList.toggle("pv-off", !hudOn || !o.showPP);
-  $("pvHitCounter").classList.toggle("pv-off", !hudOn || !o.showHitCounter);
-  $("pvSB").classList.toggle("pv-off", !o.showSliderBreaks);
-  $("pvScoreboard").classList.toggle("pv-off", !hudOn || !o.showScoreboard);
-  $("pvStrain").classList.toggle("pv-off", !hudOn || !o.showStrainGraph);
-  $("pvCombo").classList.toggle("pv-off", !hudOn || !o.showCombo);
-  $("pvKeys").classList.toggle("pv-off", !hudOn || !o.showKeyOverlay);
-  $("pvAimError").classList.toggle("pv-off", !hudOn || !o.showAimError);
-  $("pvHitError").classList.toggle("pv-off", !hudOn || !o.showHitError);
-  $("pvUR").classList.toggle("pv-off", !hudOn || !o.showUR);
-
-  // Sync selected replay stats into preview
-  if (selectedReplay) {
-    $("pvAccNum").textContent = `${selectedReplay.accuracy.toFixed(2)}%`;
-    $("pvCombo").textContent = `${selectedReplay.maxCombo}x`;
-    $("pvMods").innerHTML = selectedReplay.mods && selectedReplay.mods.length
-      ? modBadgesHtml(selectedReplay.mods)
-      : `<span class="mod-pill hr">HR</span><span class="mod-pill hd">HD</span>`;
-    const hc100 = $("pvHitCounter").querySelector(".hc-100");
-    const hc50 = $("pvHitCounter").querySelector(".hc-50");
-    const hcMiss = $("pvHitCounter").querySelector(".hc-miss");
-    if (hc100) hc100.textContent = String(selectedReplay.count100);
-    if (hc50) hc50.textContent = String(selectedReplay.count50);
-    if (hcMiss) hcMiss.textContent = String(selectedReplay.countMiss);
-
-    $("pvResTitle").textContent = selectedReplay.title;
-    $("pvResStats").textContent = `300: ${selectedReplay.count300} · 100: ${selectedReplay.count100} · 50: ${selectedReplay.count50} · Miss: ${selectedReplay.countMiss}`;
-    $("pvResAcc").textContent = `${selectedReplay.accuracy.toFixed(2)}% · ${selectedReplay.maxCombo}x`;
-    $("pvResGrade").textContent = selectedReplay.countMiss === 0 ? "S" : "A";
-  } else {
-    $("pvMods").innerHTML = `<span class="mod-pill hr">HR</span><span class="mod-pill hd">HD</span>`;
-  }
-
-  // Results Screen preview mode
-  const showResOverlay = pvMode === "results" || hoverTempResults;
-  $("pvResults").classList.toggle("hidden", !showResOverlay);
-  $("pvResDisabled").classList.toggle("hidden", o.showResultsScreen);
-  $("btnPvGameplay").classList.toggle("active", !showResOverlay);
-  $("btnPvResults").classList.toggle("active", showResOverlay);
-
   // Audio meters
   $("pvMeterGlobal").style.width = `${o.volumeGlobal}%`;
   $("pvMeterMusic").style.width = `${Math.round((o.volumeMusic * o.volumeGlobal) / 100)}%`;
   $("pvMeterHit").style.width = `${Math.round((o.volumeHitsound * o.volumeGlobal) / 100)}%`;
   $("pvNoBmHit").classList.toggle("hidden", !o.ignoreBeatmapHitsounds);
 
-  // Clip timeline (assume 180s visual reference)
+  // Clip timeline
   const totalRef = 180;
   const s = o.startSec !== "" ? Math.max(0, Number(o.startSec)) : null;
   const e = o.endSec !== "" ? Math.max(0, Number(o.endSec)) : null;
@@ -215,71 +93,127 @@ function updatePreview() {
   }
 }
 
-function clearHighlights() {
-  document.querySelectorAll(".pv-highlight").forEach((el) => el.classList.remove("pv-highlight"));
-  $("pvHoverHint").textContent = "Наведи на опцию — покажу на экране";
-  $("pvHoverHint").classList.remove("active");
-  if (hoverTempResults) {
-    hoverTempResults = false;
-    updatePreview();
+function schedulePreviewRender(delayMs = 550) {
+  updateStaticIndicators();
+  if (!selectedReplay || isRendering) return;
+  clearTimeout(previewDebounce);
+  previewDebounce = setTimeout(fetchRealPreviewFrame, delayMs);
+}
+
+async function fetchRealPreviewFrame() {
+  if (!selectedReplay || isRendering) return;
+  const mySeq = ++previewSeq;
+  const timeSec = Math.max(1, Number($("pvTimeSec").value) || 45);
+
+  $("pvDot").classList.add("busy");
+  $("pvLoadingBadge").classList.remove("hidden");
+  $("pvPlaceholderText").textContent = "Рендер реального кадра из danser-go (~2–3с)...";
+
+  try {
+    const resp = await fetch("/api/preview-frame", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        replayPath: selectedReplay.filePath,
+        options: collectOptions(),
+        timeSec,
+      }),
+    }).then((r) => r.json());
+
+    if (mySeq !== previewSeq) return; // Superseded by newer change
+
+    if (resp.ok && resp.url) {
+      const img = $("pvRealImg");
+      img.onload = () => {
+        img.classList.remove("hidden");
+        $("pvPlaceholder").classList.add("hidden");
+        $("pvLoadingBadge").classList.add("hidden");
+        $("pvDot").classList.remove("busy");
+      };
+      img.onerror = () => {
+        $("pvLoadingBadge").classList.add("hidden");
+        $("pvDot").classList.remove("busy");
+      };
+      img.src = resp.url;
+    } else {
+      $("pvLoadingBadge").classList.add("hidden");
+      $("pvDot").classList.remove("busy");
+      if ($("pvRealImg").classList.contains("hidden")) {
+        $("pvPlaceholderText").textContent = resp.error || "Не удалось снять кадр";
+      }
+    }
+  } catch {
+    if (mySeq === previewSeq) {
+      $("pvLoadingBadge").classList.add("hidden");
+      $("pvDot").classList.remove("busy");
+    }
   }
 }
 
 function bindPreviewInteractions() {
-  // Mode buttons
-  $("btnPvGameplay").addEventListener("click", () => { pvMode = "gameplay"; hoverTempResults = false; updatePreview(); });
-  $("btnPvResults").addEventListener("click", () => { pvMode = "results"; hoverTempResults = false; updatePreview(); });
+  // Visual controls trigger debounced real danser frame refresh
+  const visualIds = new Set([
+    "optSkin", "optBgDim", "optBgBlur", "optCursorScale",
+    "optUseSkinCursor", "optUseSkinColors", "optUseBeatmapColors",
+    "optSnakingIn", "optShowStoryboard", "optShowVideo", "optCursorRipples", "optShowHitLighting",
+    "optShowHud", "optShowPP", "optShowFcPP", "optShowTapBpm",
+    "optShowHitCounter", "optShowSliderBreaks", "optShowUR", "optShowHitError",
+    "optShowAimError", "optShowStrainGraph", "optShowKeyOverlay",
+    "optShowScore", "optShowCombo", "optShowHpBar", "optShowMods",
+    "optShowBoundaries", "optShowScoreboard", "optClassicScore",
+  ]);
 
-  // Live update on ANY control change
   document.querySelectorAll(".settings-body input, .settings-body select").forEach((el) => {
-    el.addEventListener("input", updatePreview);
-    el.addEventListener("change", updatePreview);
+    el.addEventListener("input", () => {
+      updateStaticIndicators();
+      if (visualIds.has(el.id)) schedulePreviewRender(650);
+    });
+    el.addEventListener("change", () => {
+      updateStaticIndicators();
+      if (visualIds.has(el.id)) schedulePreviewRender(300);
+    });
   });
 
-  // Hover highlight on every [data-pv] option
-  document.querySelectorAll("[data-pv]").forEach((ctrl) => {
+  // Preview time controls
+  $("btnPvPrev").addEventListener("click", () => {
+    const cur = Math.max(1, (Number($("pvTimeSec").value) || 45) - 15);
+    $("pvTimeSec").value = cur;
+    schedulePreviewRender(100);
+  });
+  $("btnPvNext").addEventListener("click", () => {
+    const cur = Math.min(999, (Number($("pvTimeSec").value) || 45) + 15);
+    $("pvTimeSec").value = cur;
+    schedulePreviewRender(100);
+  });
+  $("pvTimeSec").addEventListener("change", () => schedulePreviewRender(200));
+  $("btnPvRefresh").addEventListener("click", () => fetchRealPreviewFrame());
+
+  // Subtle hover zone overlay on the real danser frame
+  const zoneBox = $("pvZoneBox");
+  const zoneLbl = $("pvZoneLabel");
+  document.querySelectorAll("[data-zone]").forEach((ctrl) => {
     ctrl.addEventListener("mouseenter", () => {
-      const key = ctrl.dataset.pv;
-      clearHighlights();
-      if (PV_LABELS[key]) {
-        $("pvHoverHint").textContent = PV_LABELS[key];
-        $("pvHoverHint").classList.add("active");
-      }
-      if (key === "results") {
-        hoverTempResults = true;
-        updatePreview();
-        return;
-      }
-      if (key === "bg") {
-        $("pvStage").style.borderColor = "var(--pink)";
-      }
-      if (key === "hud") {
-        $("pvStage").style.boxShadow = "0 0 0 2px var(--pink)";
-      }
-      const targets = PV_TARGET_MAP[key] || [];
-      for (const tid of targets) {
-        const node = $(tid);
-        if (node) node.classList.add("pv-highlight");
+      const zKey = ctrl.dataset.zone;
+      $("pvAudioBox").classList.toggle("pv-highlight", zKey === "audio");
+      $("pvTimelineBox").classList.toggle("pv-highlight", zKey === "timeline");
+      const z = ZONES[zKey];
+      if (z) {
+        zoneBox.style.left = z.left;
+        zoneBox.style.top = z.top;
+        zoneBox.style.width = z.width;
+        zoneBox.style.height = z.height;
+        zoneLbl.textContent = z.label;
+        zoneBox.classList.remove("hidden");
+      } else {
+        zoneBox.classList.add("hidden");
       }
     });
     ctrl.addEventListener("mouseleave", () => {
-      $("pvStage").style.borderColor = "";
-      $("pvStage").style.boxShadow = "";
-      clearHighlights();
+      zoneBox.classList.add("hidden");
+      $("pvAudioBox").classList.remove("pv-highlight");
+      $("pvTimelineBox").classList.remove("pv-highlight");
     });
   });
-}
-
-function loadBeatmapBgForPreview(replay) {
-  const img = $("pvBgImg");
-  if (!replay) {
-    img.classList.add("hidden");
-    return;
-  }
-  const url = `/api/beatmap-bg?title=${encodeURIComponent(replay.title)}&md5=${encodeURIComponent(replay.beatmapMd5 || "")}`;
-  img.onload = () => img.classList.remove("hidden");
-  img.onerror = () => img.classList.add("hidden");
-  img.src = url;
 }
 
 // ============================================================
@@ -291,10 +225,6 @@ document.querySelectorAll(".tab").forEach((btn) => {
     document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
     btn.classList.add("active");
     $(`tab-${btn.dataset.tab}`).classList.add("active");
-    if (btn.dataset.tab !== "video" && pvMode === "results") {
-      pvMode = "gameplay";
-      updatePreview();
-    }
   });
 });
 
@@ -347,6 +277,8 @@ function collectOptions() {
 
     showHud: $("optShowHud").checked,
     showPP: $("optShowPP").checked,
+    showFcPP: $("optShowFcPP").checked,
+    showTapBpm: $("optShowTapBpm").checked,
     showHitCounter: $("optShowHitCounter").checked,
     showUR: $("optShowUR").checked,
     showHitError: $("optShowHitError").checked,
@@ -406,6 +338,8 @@ function applyPreset(p) {
 
   setChk("optShowHud", p.showHud);
   setChk("optShowPP", p.showPP);
+  setChk("optShowFcPP", p.showFcPP);
+  setChk("optShowTapBpm", p.showTapBpm);
   setChk("optShowHitCounter", p.showHitCounter);
   setChk("optShowUR", p.showUR);
   setChk("optShowHitError", p.showHitError);
@@ -429,11 +363,11 @@ function applyPreset(p) {
   for (const [inpId, lblId, fn] of rangeMap) {
     $(lblId).textContent = fn($(inpId).value);
   }
-  updatePreview();
+  updateStaticIndicators();
 }
 
 // ============================================================
-// REPLAYS, SKINS, VIDEOS, RENDERING
+// REPLAYS, SKINS, VIDEOS, RENDERING, UPDATER
 // ============================================================
 function renderReplayList() {
   const q = $("replaySearch").value.trim().toLowerCase();
@@ -496,8 +430,7 @@ function selectReplay(r) {
     </div>
   `;
   $("btnRender").disabled = isRendering;
-  loadBeatmapBgForPreview(r);
-  updatePreview();
+  schedulePreviewRender(150);
 }
 
 function renderSkinSelect(preferredName) {
@@ -546,6 +479,7 @@ async function loadSkins(preferredName) {
         if (resp.skinName) {
           showToast(`Скин «${resp.skinName}» импортирован!`);
           await loadSkins(resp.skinName);
+          schedulePreviewRender(150);
         }
       });
     });
@@ -674,6 +608,7 @@ $("fileInputOsk").addEventListener("change", async (e) => {
   if (resp.skinName) {
     showToast(`Скин «${resp.skinName}» готов!`);
     await loadSkins(resp.skinName);
+    schedulePreviewRender(150);
   }
 });
 
@@ -740,6 +675,7 @@ $("btnUpdateNow").addEventListener("click", async () => {
   showToast("Скачиваю обновление с GitHub...");
   await fetch("/api/update/install", { method: "POST" });
 });
+
 $("btnToggleLog").addEventListener("click", () => {
   const log = $("renderLog");
   const hidden = log.classList.toggle("hidden");
@@ -834,6 +770,6 @@ function connectSSE() {
   await loadReplays();
   await loadVideos();
   if (info.status) setRenderUI(info.status);
-  updatePreview();
+  updateStaticIndicators();
   connectSSE();
 })();

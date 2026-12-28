@@ -379,6 +379,24 @@ function startServer(config = {}) {
         return sendJson(res, 200, { ok: renderManager.cancel() });
       }
 
+      if (req.method === "POST" && pathname === "/api/preview-frame") {
+        const body = await readJsonBody(req);
+        if (!body.replayPath) return sendJson(res, 400, { error: "replayPath is required" });
+        await renderManager.renderPreviewFrame(body.replayPath, body.options || {}, body.timeSec ?? 45);
+        return sendJson(res, 200, { ok: true, url: `/api/preview-image?t=${Date.now()}` });
+      }
+
+      if (req.method === "GET" && pathname === "/api/preview-image") {
+        if (!fs.existsSync(paths.previewImagePath)) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
+        fs.createReadStream(paths.previewImagePath).pipe(res);
+        return;
+      }
+
       if (req.method === "GET" && pathname === "/api/videos") {
         return sendJson(res, 200, { videos: listVideos() });
       }

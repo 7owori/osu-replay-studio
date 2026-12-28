@@ -13,7 +13,7 @@
       <div class="brand">
         <div class="brand-logo">o!</div>
         <div>
-          <div class="brand-title">o!rdr <span class="accent">Local Studio</span> <span id="appVersion" class="ver-badge">v1.1.1</span></div>
+          <div class="brand-title">o!rdr <span class="accent">Local Studio</span> <span id="appVersion" class="ver-badge">v1.2.0</span></div>
           <div class="brand-sub">danser-go 0.12.1 &middot; RTX 3070 NVENC &middot; без очередей и лимитов</div>
         </div>
       </div>
@@ -55,7 +55,7 @@
         </div>
       </section>
 
-      <!-- Center column: Settings + Live 16:9 Preview + Render button -->
+      <!-- Center column: Settings + Real Danser 16:9 Frame Preview + Render button -->
       <section class="panel settings-panel">
         <div class="selected-banner" id="selectedBanner">
           <div class="selected-empty">Выбери реплей слева или перетащи .osr файл</div>
@@ -73,7 +73,7 @@
           <!-- Tab: Video -->
           <div class="tab-content active" id="tab-video">
             <div class="form-grid">
-              <div class="field" data-pv="specs">
+              <div class="field" data-zone="specs">
                 <label>Разрешение</label>
                 <select id="optResolution" class="input">
                   <option value="1280x720">1280 &times; 720 (720p)</option>
@@ -81,14 +81,14 @@
                   <option value="2560x1440">2560 &times; 1440 (1440p 2K)</option>
                 </select>
               </div>
-              <div class="field" data-pv="specs">
+              <div class="field" data-zone="specs">
                 <label>Кадры в секунду (FPS)</label>
                 <select id="optFps" class="input">
                   <option value="60" selected>60 FPS</option>
                   <option value="120">120 FPS</option>
                 </select>
               </div>
-              <div class="field" data-pv="specs">
+              <div class="field" data-zone="specs">
                 <label>Кодировщик</label>
                 <select id="optEncoder" class="input">
                   <option value="h264_nvenc" selected>NVIDIA NVENC H.264 (RTX 3070 — быстро)</option>
@@ -96,7 +96,7 @@
                   <option value="libx264">CPU x264 (чуть выше сжатие)</option>
                 </select>
               </div>
-              <div class="field" data-pv="specs">
+              <div class="field" data-zone="specs">
                 <label>Качество CQ/CRF: <span id="valQuality">19</span> <small>(меньше = чётче)</small></label>
                 <input id="optQuality" type="range" min="14" max="28" value="19" />
               </div>
@@ -104,30 +104,30 @@
 
             <div class="divider"></div>
             <div class="toggle-grid">
-              <label class="toggle" data-pv="motionBlur">
+              <label class="toggle" data-zone="playfield">
                 <input id="optMotionBlur" type="checkbox" />
                 <span>Motion Blur (плавное размытие)</span>
               </label>
-              <label class="toggle" data-pv="timeline">
+              <label class="toggle" data-zone="timeline">
                 <input id="optSkipIntro" type="checkbox" checked />
                 <span>Пропустить интро (Skip Intro)</span>
               </label>
-              <label class="toggle" data-pv="results">
+              <label class="toggle" data-zone="specs">
                 <input id="optShowResults" type="checkbox" checked />
                 <span>Экран результатов в конце</span>
               </label>
-              <label class="toggle" data-pv="hp">
+              <label class="toggle" data-zone="hp">
                 <input id="optIgnoreFails" type="checkbox" />
                 <span>Игнорировать фейлы в реплее</span>
               </label>
             </div>
 
             <div id="mbSettings" class="form-grid hidden" style="margin-top: 10px;">
-              <div class="field" data-pv="motionBlur">
+              <div class="field">
                 <label>MB Oversample: <span id="valMbMult">8</span>x</label>
                 <input id="optMbMult" type="range" min="4" max="16" step="2" value="8" />
               </div>
-              <div class="field" data-pv="motionBlur">
+              <div class="field">
                 <label>MB Blend Frames: <span id="valMbBlend">12</span></label>
                 <input id="optMbBlend" type="range" min="4" max="24" step="2" value="12" />
               </div>
@@ -149,15 +149,15 @@
             <div id="lazerOskBar" class="osk-quick-bar hidden"></div>
 
             <div class="form-grid-3" style="margin-top: 10px;">
-              <div class="field" data-pv="bg">
+              <div class="field" data-zone="full">
                 <label>Затемнение (Dim): <span id="valBgDim">90</span>%</label>
                 <input id="optBgDim" type="range" min="0" max="100" value="90" />
               </div>
-              <div class="field" data-pv="bg">
+              <div class="field" data-zone="full">
                 <label>Размытие (Blur): <span id="valBgBlur">0</span>%</label>
                 <input id="optBgBlur" type="range" min="0" max="100" value="0" />
               </div>
-              <div class="field" data-pv="cursor">
+              <div class="field" data-zone="playfield">
                 <label>Курсор: <span id="valCursorScale">1.00</span>x</label>
                 <input id="optCursorScale" type="range" min="0.5" max="2.0" step="0.05" value="1.0" />
               </div>
@@ -165,55 +165,57 @@
 
             <div class="divider"></div>
             <div class="toggle-grid">
-              <label class="toggle" data-pv="cursor"><input id="optUseSkinCursor" type="checkbox" checked /><span>Курсор из скина</span></label>
-              <label class="toggle" data-pv="objects"><input id="optUseSkinColors" type="checkbox" checked /><span>Цвета из скина</span></label>
-              <label class="toggle" data-pv="objects"><input id="optUseBeatmapColors" type="checkbox" /><span>Цвета карты</span></label>
-              <label class="toggle" data-pv="slider"><input id="optSnakingIn" type="checkbox" checked /><span>Snaking Sliders</span></label>
-              <label class="toggle" data-pv="storyboard"><input id="optShowStoryboard" type="checkbox" /><span>Сториборд</span></label>
-              <label class="toggle" data-pv="videoBg"><input id="optShowVideo" type="checkbox" /><span>Видео карты</span></label>
-              <label class="toggle" data-pv="ripples"><input id="optCursorRipples" type="checkbox" /><span>Cursor Ripples</span></label>
-              <label class="toggle" data-pv="hitLighting"><input id="optShowHitLighting" type="checkbox" /><span>Hit Lighting</span></label>
+              <label class="toggle" data-zone="playfield"><input id="optUseSkinCursor" type="checkbox" checked /><span>Курсор из скина</span></label>
+              <label class="toggle" data-zone="playfield"><input id="optUseSkinColors" type="checkbox" checked /><span>Цвета из скина</span></label>
+              <label class="toggle" data-zone="playfield"><input id="optUseBeatmapColors" type="checkbox" /><span>Цвета карты</span></label>
+              <label class="toggle" data-zone="playfield"><input id="optSnakingIn" type="checkbox" checked /><span>Snaking Sliders</span></label>
+              <label class="toggle" data-zone="full"><input id="optShowStoryboard" type="checkbox" /><span>Сториборд</span></label>
+              <label class="toggle" data-zone="full"><input id="optShowVideo" type="checkbox" /><span>Видео карты</span></label>
+              <label class="toggle" data-zone="playfield"><input id="optCursorRipples" type="checkbox" /><span>Cursor Ripples</span></label>
+              <label class="toggle" data-zone="playfield"><input id="optShowHitLighting" type="checkbox" /><span>Hit Lighting</span></label>
             </div>
           </div>
 
           <!-- Tab: HUD & Overlays -->
           <div class="tab-content" id="tab-hud">
             <div class="toggle-grid">
-              <label class="toggle" data-pv="hud"><input id="optShowHud" type="checkbox" checked /><span><strong>Показывать HUD</strong></span></label>
-              <label class="toggle" data-pv="pp"><input id="optShowPP" type="checkbox" checked /><span>PP-счётчик</span></label>
-              <label class="toggle" data-pv="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span>Счётчик 100 / 50 / Miss</span></label>
-              <label class="toggle" data-pv="ur"><input id="optShowUR" type="checkbox" checked /><span>Unstable Rate (UR)</span></label>
-              <label class="toggle" data-pv="hitError"><input id="optShowHitError" type="checkbox" checked /><span>Hit Error Bar</span></label>
-              <label class="toggle" data-pv="aimError"><input id="optShowAimError" type="checkbox" /><span>Aim Error Meter</span></label>
-              <label class="toggle" data-pv="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span>График сложности (Strain)</span></label>
-              <label class="toggle" data-pv="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span>Нажатия клавиш (K1/K2)</span></label>
-              <label class="toggle" data-pv="score"><input id="optShowScore" type="checkbox" checked /><span>Счёт и точность</span></label>
-              <label class="toggle" data-pv="combo"><input id="optShowCombo" type="checkbox" checked /><span>Комбо</span></label>
-              <label class="toggle" data-pv="hp"><input id="optShowHpBar" type="checkbox" checked /><span>Полоса HP</span></label>
-              <label class="toggle" data-pv="mods"><input id="optShowMods" type="checkbox" checked /><span>Иконки модов</span></label>
-              <label class="toggle" data-pv="boundaries"><input id="optShowBoundaries" type="checkbox" checked /><span>Рамка игрового поля</span></label>
-              <label class="toggle" data-pv="scoreboard"><input id="optShowScoreboard" type="checkbox" /><span>Таблица очков (Scoreboard)</span></label>
-              <label class="toggle" data-pv="sliderBreaks"><input id="optShowSliderBreaks" type="checkbox" checked /><span>Счётчик SliderBreaks</span></label>
-              <label class="toggle" data-pv="score"><input id="optClassicScore" type="checkbox" /><span>Classic Score</span></label>
+              <label class="toggle" data-zone="full"><input id="optShowHud" type="checkbox" checked /><span><strong>Показывать HUD</strong></span></label>
+              <label class="toggle" data-zone="pp"><input id="optShowPP" type="checkbox" checked /><span>PP-счётчик</span></label>
+              <label class="toggle" data-zone="pp"><input id="optShowFcPP" type="checkbox" checked /><span>PP если FC (без миссов)</span></label>
+              <label class="toggle" data-zone="bpm"><input id="optShowTapBpm" type="checkbox" checked /><span>BPM нажатий (у клавиш)</span></label>
+              <label class="toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span>Счётчик 100 / 50 / Miss</span></label>
+              <label class="toggle" data-zone="hitCounter"><input id="optShowSliderBreaks" type="checkbox" checked /><span>Счётчик SliderBreaks</span></label>
+              <label class="toggle" data-zone="ur"><input id="optShowUR" type="checkbox" checked /><span>Unstable Rate (UR)</span></label>
+              <label class="toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span>Hit Error Bar</span></label>
+              <label class="toggle" data-zone="aimError"><input id="optShowAimError" type="checkbox" /><span>Aim Error Meter</span></label>
+              <label class="toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span>График сложности (Strain)</span></label>
+              <label class="toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span>Нажатия клавиш (K1/K2)</span></label>
+              <label class="toggle" data-zone="score"><input id="optShowScore" type="checkbox" checked /><span>Счёт и точность</span></label>
+              <label class="toggle" data-zone="combo"><input id="optShowCombo" type="checkbox" checked /><span>Комбо</span></label>
+              <label class="toggle" data-zone="hp"><input id="optShowHpBar" type="checkbox" checked /><span>Полоса HP</span></label>
+              <label class="toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span>Иконки модов (со скина)</span></label>
+              <label class="toggle" data-zone="playfield"><input id="optShowBoundaries" type="checkbox" checked /><span>Рамка игрового поля</span></label>
+              <label class="toggle" data-zone="scoreboard"><input id="optShowScoreboard" type="checkbox" /><span>Таблица очков (Scoreboard)</span></label>
+              <label class="toggle" data-zone="score"><input id="optClassicScore" type="checkbox" /><span>Classic Score</span></label>
             </div>
           </div>
 
           <!-- Tab: Audio & Clip Trim -->
           <div class="tab-content" id="tab-audio">
             <div class="form-grid">
-              <div class="field" data-pv="audio">
+              <div class="field" data-zone="audio">
                 <label>Общая громкость: <span id="valVolGlobal">70</span>%</label>
                 <input id="optVolGlobal" type="range" min="0" max="100" value="70" />
               </div>
-              <div class="field" data-pv="audio">
+              <div class="field" data-zone="audio">
                 <label>Музыка: <span id="valVolMusic">70</span>%</label>
                 <input id="optVolMusic" type="range" min="0" max="100" value="70" />
               </div>
-              <div class="field" data-pv="audio">
+              <div class="field" data-zone="audio">
                 <label>Хитсаунды: <span id="valVolHit">80</span>%</label>
                 <input id="optVolHit" type="range" min="0" max="100" value="80" />
               </div>
-              <div class="field" data-pv="audio" style="display:flex; align-items:flex-end;">
+              <div class="field" data-zone="audio" style="display:flex; align-items:flex-end;">
                 <label class="toggle">
                   <input id="optIgnoreBeatmapHitsounds" type="checkbox" />
                   <span>Игнорировать хитсаунды карты</span>
@@ -224,11 +226,11 @@
             <div class="divider"></div>
             <h3 class="sub-heading">Обрезка клипа (опционально — оставь пустым для всей карты)</h3>
             <div class="form-grid">
-              <div class="field" data-pv="timeline">
+              <div class="field" data-zone="timeline">
                 <label>Начало (секунды)</label>
                 <input id="optStartSec" type="number" min="0" step="1" class="input" placeholder="например, 45" />
               </div>
-              <div class="field" data-pv="timeline">
+              <div class="field" data-zone="timeline">
                 <label>Конец (секунды)</label>
                 <input id="optEndSec" type="number" min="0" step="1" class="input" placeholder="например, 80" />
               </div>
@@ -236,195 +238,45 @@
           </div>
         </div>
 
-        <!-- LIVE INTERACTIVE PREVIEW WIDGET -->
+        <!-- REAL DANSER 16:9 PREVIEW -->
         <div class="preview-section">
           <div class="preview-bar">
             <div class="preview-bar-left">
-              <span class="pv-title-dot"></span>
-              <span class="pv-title-text">Живое превью</span>
+              <span id="pvDot" class="pv-title-dot"></span>
+              <span class="pv-title-text">Реальный кадр danser</span>
               <span id="pvSpecPills" class="pv-specs"></span>
             </div>
             <div class="preview-bar-right">
-              <span id="pvHoverHint" class="pv-hover-hint">Наведи на опцию — покажу на экране</span>
-              <div class="pv-mode-switch">
-                <button id="btnPvGameplay" class="pv-mode-btn active" type="button">Геймплей</button>
-                <button id="btnPvResults" class="pv-mode-btn" type="button">Результаты</button>
+              <div class="pv-time-ctrl" title="Момент карты для превью (в секундах)">
+                <button id="btnPvPrev" class="pv-step-btn" type="button">&minus;15с</button>
+                <input id="pvTimeSec" type="number" min="1" max="999" value="45" class="pv-time-input" />
+                <span class="pv-time-unit">с</span>
+                <button id="btnPvNext" class="pv-step-btn" type="button">+15с</button>
+                <button id="btnPvRefresh" class="pv-step-btn" type="button" title="Обновить кадр сейчас">&#8635;</button>
               </div>
             </div>
           </div>
 
           <div class="preview-stage-wrap">
             <div id="pvStage" class="preview-stage">
-              <!-- Background layer -->
-              <div id="pvBgLayer" class="pv-bg-layer">
-                <img id="pvBgImg" class="pv-bg-img hidden" alt="" />
-                <div class="pv-bg-fallback"></div>
-              </div>
-              <div id="pvDim" class="pv-dim"></div>
-
-              <!-- Storyboard & Video BG indicators -->
-              <div id="pvStoryboard" class="pv-el pv-storyboard">
-                <div class="sb-beam b1"></div>
-                <div class="sb-beam b2"></div>
-                <div class="sb-spark s1"></div>
-                <div class="sb-spark s2"></div>
-                <div class="sb-spark s3"></div>
-                <span class="pv-mini-tag">STORYBOARD</span>
-              </div>
-              <div id="pvVideoBg" class="pv-el pv-video-bg">
-                <span class="pv-mini-tag">&#127916; BG VIDEO</span>
+              <img id="pvRealImg" class="pv-real-img hidden" alt="Реальный кадр рендера" />
+              <div id="pvPlaceholder" class="pv-placeholder">
+                <div class="pv-spinner"></div>
+                <span id="pvPlaceholderText">Выбери реплей для реального превью...</span>
               </div>
 
-              <!-- Playfield Boundaries -->
-              <div id="pvBoundaries" class="pv-el pv-boundaries"></div>
-
-              <!-- Gameplay Objects & Cursor -->
-              <div id="pvPlayfield" class="pv-playfield">
-                <!-- Hit lighting glow -->
-                <div id="pvHitLighting" class="pv-el pv-hit-lighting"></div>
-
-                <!-- Follow points -->
-                <div class="pv-followpoints">
-                  <span></span><span></span><span></span><span></span>
-                </div>
-
-                <!-- Circle 1 + Approach Circle -->
-                <div id="pvCircle1" class="pv-el pv-circle c1">
-                  <div class="pv-approach"></div>
-                  <span>1</span>
-                </div>
-
-                <!-- Slider 2 -->
-                <div id="pvSlider" class="pv-el pv-slider-wrap">
-                  <svg viewBox="0 0 180 70" class="pv-slider-svg">
-                    <path class="pv-slider-border" d="M 24 46 Q 90 10 156 38" />
-                    <path class="pv-slider-body" d="M 24 46 Q 90 10 156 38" />
-                  </svg>
-                  <div class="pv-circle c2"><span>2</span></div>
-                  <!-- Motion Blur ghosts for sliderball -->
-                  <div class="pv-mb-ghost g1"></div>
-                  <div class="pv-mb-ghost g2"></div>
-                  <div class="pv-sliderball"></div>
-                </div>
-
-                <!-- Cursor + Trail + Ripples + Motion blur -->
-                <div id="pvCursorWrap" class="pv-el pv-cursor-wrap">
-                  <div id="pvRipples" class="pv-el pv-ripples">
-                    <span class="rip r1"></span>
-                    <span class="rip r2"></span>
-                  </div>
-                  <div class="pv-cursor-trail t3"></div>
-                  <div class="pv-cursor-trail t2"></div>
-                  <div class="pv-cursor-trail t1"></div>
-                  <div id="pvCursorDot" class="pv-cursor-dot"></div>
-                </div>
+              <!-- Subtle corner badge while refreshing new frame -->
+              <div id="pvLoadingBadge" class="pv-loading-badge hidden">
+                <span class="pv-mini-spin"></span> Обновление кадра...
               </div>
 
-              <!-- HUD Layer -->
-              <div id="pvHud" class="pv-hud">
-                <!-- HP Bar (top-left) -->
-                <div id="pvHp" class="pv-el pv-hp">
-                  <div class="pv-hp-track"><div class="pv-hp-fill"></div></div>
-                  <span id="pvNoFailBadge" class="pv-nf-badge hidden">NF</span>
-                </div>
-
-                <!-- Score & Accuracy (top-right) -->
-                <div id="pvScore" class="pv-el pv-score">
-                  <div id="pvScoreNum" class="pv-score-num">00948210</div>
-                  <div class="pv-acc-row">
-                    <span class="pv-pie"></span>
-                    <span id="pvAccNum">99.09%</span>
-                  </div>
-                </div>
-
-                <!-- Mod Icons (top-right below acc) -->
-                <div id="pvMods" class="pv-el pv-mods"></div>
-
-                <!-- PP Counter (mid-left) -->
-                <div id="pvPP" class="pv-el pv-pp">487<span>pp</span></div>
-
-                <!-- Hit Counter 100/50/Miss/SB (mid-left below PP) -->
-                <div id="pvHitCounter" class="pv-el pv-hitcounter">
-                  <span class="hc-100">1</span>
-                  <span class="hc-50">0</span>
-                  <span class="hc-miss">2</span>
-                  <span id="pvSB" class="pv-el hc-sb">0 SB</span>
-                </div>
-
-                <!-- Scoreboard (left side) -->
-                <div id="pvScoreboard" class="pv-el pv-scoreboard">
-                  <div class="sb-row me"><span>#1 owori</span><span>948k</span></div>
-                  <div class="sb-row"><span>#2 mrekk</span><span>932k</span></div>
-                  <div class="sb-row"><span>#3 WhiteCat</span><span>910k</span></div>
-                </div>
-
-                <!-- Strain Graph (bottom-left above combo) -->
-                <div id="pvStrain" class="pv-el pv-strain">
-                  <svg viewBox="0 0 100 36" preserveAspectRatio="none">
-                    <defs>
-                      <linearGradient id="strainGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#ff66aa" stop-opacity="0.85" />
-                        <stop offset="100%" stop-color="#8c6cff" stop-opacity="0.15" />
-                      </linearGradient>
-                    </defs>
-                    <path d="M0,34 L8,28 L16,26 L24,18 L32,22 L42,10 L52,14 L60,5 L70,16 L80,8 L90,19 L100,30 L100,36 L0,36 Z" fill="url(#strainGrad)" />
-                    <path d="M0,34 L8,28 L16,26 L24,18 L32,22 L42,10 L52,14 L60,5 L70,16 L80,8 L90,19 L100,30" fill="none" stroke="#ff7db6" stroke-width="1.5" />
-                    <line x1="60" y1="0" x2="60" y2="36" stroke="#ffffff" stroke-width="1" stroke-dasharray="2,2" opacity="0.8" />
-                  </svg>
-                </div>
-
-                <!-- Combo (bottom-left) -->
-                <div id="pvCombo" class="pv-el pv-combo">384x</div>
-
-                <!-- Key Overlay (mid-right) -->
-                <div id="pvKeys" class="pv-el pv-keys">
-                  <div class="pv-key active">K1<small>412</small></div>
-                  <div class="pv-key">K2<small>400</small></div>
-                </div>
-
-                <!-- Aim Error Meter (bottom-right) -->
-                <div id="pvAimError" class="pv-el pv-aim-error">
-                  <div class="ae-ring">
-                    <span class="ae-dot d1"></span>
-                    <span class="ae-dot d2"></span>
-                    <span class="ae-dot d3"></span>
-                    <span class="ae-dot d4"></span>
-                  </div>
-                </div>
-
-                <!-- Hit Error Bar (bottom-center) -->
-                <div id="pvHitError" class="pv-el pv-hit-error">
-                  <div class="he-bar">
-                    <span class="he-50"></span>
-                    <span class="he-100"></span>
-                    <span class="he-300"></span>
-                    <span class="he-center"></span>
-                    <span class="he-tick t1"></span>
-                    <span class="he-tick t2"></span>
-                    <span class="he-tick t3"></span>
-                    <span class="he-tick t4"></span>
-                  </div>
-                </div>
-
-                <!-- UR Counter (below Hit Error Bar) -->
-                <div id="pvUR" class="pv-el pv-ur">76.6 UR</div>
-              </div>
-
-              <!-- Results Screen Overlay (toggled via mode button or hovering ShowResults) -->
-              <div id="pvResults" class="pv-results hidden">
-                <div class="pv-res-card">
-                  <div class="pv-res-left">
-                    <div id="pvResTitle" class="pv-res-title">Beatmap Title</div>
-                    <div id="pvResStats" class="pv-res-stats">300: 729 &middot; 100: 1 &middot; 50: 0 &middot; X: 6</div>
-                    <div id="pvResAcc" class="pv-res-acc">99.09% &middot; 384x &middot; 487pp</div>
-                  </div>
-                  <div id="pvResGrade" class="pv-res-grade">A</div>
-                </div>
-                <div id="pvResDisabled" class="pv-res-disabled hidden">Экран результатов выключен</div>
+              <!-- Subtle hover zone callout (ONLY shown when hovering a setting!) -->
+              <div id="pvZoneBox" class="pv-zone-box hidden">
+                <span id="pvZoneLabel" class="pv-zone-label"></span>
               </div>
             </div>
 
-            <!-- Compact Audio & Clip Timeline Strip (highlights on Audio tab or hover) -->
+            <!-- Compact Audio & Clip Timeline Strip -->
             <div id="pvBottomStrip" class="pv-bottom-strip">
               <div id="pvAudioBox" class="pv-strip-group">
                 <span class="pv-strip-lbl">&#128266; Аудио</span>
