@@ -2,6 +2,7 @@ node_modules/
 dist/
 bin/
 renders/
+Videos/
 uploads/
 user_preset.json
 *.log

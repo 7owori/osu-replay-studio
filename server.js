@@ -4,8 +4,9 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { parseOsrHeader } = require("./lib/osr");
 const { RenderManager, resolvePaths, PROJECT_ROOT } = require("./lib/danser");
+const { getReplaySimulation, parseSkinIni, findSkinSprite } = require("./lib/replay-sim");
 const { AutoUpdater, GITHUB_REPO } = require("./lib/updater");
-const APP_VERSION = require("./package.json").version || "1.0.0";
+const APP_VERSION = require("./package.json").version || "2.1.0";
 
 const LAZER_EXPORTS_DIR = "W:\\Osu!lazer\\exports";
 const SEVEN_ZIP = "C:\\Program Files\\7-Zip\\7z.exe";
@@ -65,34 +66,13 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function serveVideoRange(req, res, filePath) {
-  if (!fs.existsSync(filePath)) {
-    res.writeHead(404);
-    res.end("Not found");
-    return;
-  }
-  const stat = fs.statSync(filePath);
-  const fileSize = stat.size;
-  const range = req.headers.range;
-  if (range) {
-    const parts = range.replace(/bytes=/, "").split("-");
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-    const chunkSize = end - start + 1;
-    res.writeHead(206, {
-      "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-      "Accept-Ranges": "bytes",
-      "Content-Length": chunkSize,
-      "Content-Type": "video/mp4",
-    });
-    fs.createReadStream(filePath, { start, end }).pipe(res);
+function openInExplorerFallback(targetPath, rendersDir) {
+  fs.mkdirSync(rendersDir, { recursive: true });
+  const norm = targetPath ? path.resolve(targetPath) : path.resolve(rendersDir);
+  if (fs.existsSync(norm) && !fs.statSync(norm).isDirectory()) {
+    execFile("explorer.exe", ["/select,", norm], () => {});
   } else {
-    res.writeHead(200, {
-      "Content-Length": fileSize,
-      "Content-Type": "video/mp4",
-      "Accept-Ranges": "bytes",
-    });
-    fs.createReadStream(filePath).pipe(res);
+    execFile("explorer.exe", [fs.existsSync(norm) ? norm : path.resolve(rendersDir)], () => {});
   }
 }
 
@@ -171,28 +151,6 @@ function startServer(config = {}) {
     return { skins, oskFiles };
   }
 
-  function listVideos() {
-    if (!fs.existsSync(paths.rendersDir)) return [];
-    const vids = [];
-    for (const name of fs.readdirSync(paths.rendersDir)) {
-      if (!name.toLowerCase().endsWith(".mp4")) continue;
-      const full = path.join(paths.rendersDir, name);
-      try {
-        const st = fs.statSync(full);
-        vids.push({
-          name,
-          filePath: full,
-          sizeBytes: st.size,
-          mtimeMs: st.mtimeMs,
-          createdAt: st.mtime.toISOString(),
-          url: `/renders/${encodeURIComponent(name)}`,
-        });
-      } catch {}
-    }
-    vids.sort((a, b) => b.mtimeMs - a.mtimeMs);
-    return vids;
-  }
-
   function extractOsk(oskPath, skinName) {
     return new Promise((resolve, reject) => {
       const safeName = skinName.replace(/[<>:"/\\|?*]/g, "_").trim();
@@ -203,7 +161,6 @@ function startServer(config = {}) {
           if (err) reject(err); else resolve(safeName);
         });
       } else {
-        // Fallback to PowerShell Expand-Archive
         const psCmd = `Expand-Archive -Path '${oskPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`;
         execFile("powershell", ["-NoProfile", "-Command", psCmd], (err) => {
           if (err) reject(err); else resolve(safeName);
@@ -212,74 +169,11 @@ function startServer(config = {}) {
     });
   }
 
-  const bgCache = new Map();
-  function findBeatmapBackground(titleHint, md5) {
-    const key = (md5 || titleHint || "").toLowerCase();
-    if (bgCache.has(key)) return bgCache.get(key);
-    let foundPath = null;
-    try {
-      if (fs.existsSync(paths.osuSongsDir) && titleHint) {
-        // Extract artist - title prefix before '(' or '['
-        const clean = titleHint.split("(")[0].split("[")[0].trim().toLowerCase();
-        const tokens = clean.split(/[\s\-_']+/).filter((t) => t.length >= 3);
-        const dirs = fs.readdirSync(paths.osuSongsDir, { withFileTypes: true });
-        let bestDir = null;
-        let bestScore = 0;
-        for (const d of dirs) {
-          if (!d.isDirectory()) continue;
-          const dn = d.name.toLowerCase();
-          let score = 0;
-          for (const tok of tokens) {
-            if (dn.includes(tok)) score++;
-          }
-          if (score > bestScore) {
-            bestScore = score;
-            bestDir = d.name;
-          }
-        }
-        if (bestDir && bestScore >= Math.min(2, tokens.length)) {
-          const fullDir = path.join(paths.osuSongsDir, bestDir);
-          const entries = fs.readdirSync(fullDir);
-          // Parse first .osu file's [Events] background line
-          const osuFile = entries.find((f) => f.toLowerCase().endsWith(".osu"));
-          if (osuFile) {
-            const txt = fs.readFileSync(path.join(fullDir, osuFile), "utf8");
-            const m = txt.match(/0,0,"([^"]+\.(?:jpg|jpeg|png|webp))"/i);
-            if (m) {
-              const cand = path.join(fullDir, m[1]);
-              if (fs.existsSync(cand)) foundPath = cand;
-            }
-          }
-          if (!foundPath) {
-            const img = entries.find((f) => /\.(jpg|jpeg|png|webp)$/i.test(f));
-            if (img) foundPath = path.join(fullDir, img);
-          }
-        }
-      }
-    } catch {}
-    bgCache.set(key, foundPath);
-    return foundPath;
-  }
-
   const server = http.createServer(async (req, res) => {
     const parsed = new URL(req.url, "http://127.0.0.1");
     const pathname = parsed.pathname;
 
     try {
-      if (req.method === "GET" && pathname === "/api/beatmap-bg") {
-        const title = parsed.searchParams.get("title") || "";
-        const md5 = parsed.searchParams.get("md5") || "";
-        const bgPath = findBeatmapBackground(title, md5);
-        if (!bgPath || !fs.existsSync(bgPath)) {
-          res.writeHead(404);
-          res.end();
-          return;
-        }
-        const ext = path.extname(bgPath).toLowerCase();
-        res.writeHead(200, { "Content-Type": MIME[ext] || "image/jpeg", "Cache-Control": "max-age=3600" });
-        fs.createReadStream(bgPath).pipe(res);
-        return;
-      }
       if (req.method === "GET" && pathname === "/api/events") {
         res.writeHead(200, {
           "Content-Type": "text/event-stream",
@@ -301,13 +195,12 @@ function startServer(config = {}) {
         return sendJson(res, 200, {
           version: APP_VERSION,
           githubRepo: GITHUB_REPO,
-          danserReady: fs.existsSync(paths.danserExe),
+          engineReady: fs.existsSync(paths.danserExe),
           dbReady: fs.existsSync(path.join(paths.danserDir, "danser.db")),
           songsDir: paths.osuSongsDir,
           skinsDir: paths.osuSkinsDir,
           defaultFallbackSkin: paths.defaultFallbackSkin,
           rendersDir: paths.rendersDir,
-          lazerExportsDir: LAZER_EXPORTS_DIR,
           status: renderManager.getStatus(),
           update: updater.getState(),
           preset,
@@ -317,12 +210,10 @@ function startServer(config = {}) {
       if (req.method === "GET" && pathname === "/api/update") {
         return sendJson(res, 200, updater.getState());
       }
-
       if (req.method === "POST" && pathname === "/api/update/check") {
         const st = await updater.checkForUpdates();
         return sendJson(res, 200, st);
       }
-
       if (req.method === "POST" && pathname === "/api/update/install") {
         updater.downloadAndInstall().catch(() => {});
         return sendJson(res, 200, updater.getState());
@@ -330,6 +221,70 @@ function startServer(config = {}) {
 
       if (req.method === "GET" && pathname === "/api/replays") {
         return sendJson(res, 200, { replays: listReplays() });
+      }
+
+      // Fast <35ms real replay simulation data for instant 60fps interactive preview!
+      if (req.method === "GET" && pathname === "/api/replay-data") {
+        const rp = parsed.searchParams.get("path") || "";
+        if (!rp || !fs.existsSync(rp)) return sendJson(res, 404, { error: "Replay not found" });
+        const sim = getReplaySimulation(rp, paths.danserDir, paths.osuSongsDir);
+        return sendJson(res, 200, {
+          meta: { ...sim.meta, bgPath: undefined },
+          bpmPoints: sim.bpmPoints,
+          aimStrains: sim.aimStrains,
+          speedStrains: sim.speedStrains,
+          readingStrains: sim.readingStrains,
+          k1Events: sim.k1Events,
+          k2Events: sim.k2Events,
+          hitResults: sim.hitResults,
+          hitObjects: sim.hitObjects,
+          previewCursor: sim.previewCursor,
+        });
+      }
+
+      // Serve exact beatmap background for instant preview
+      if (req.method === "GET" && pathname === "/api/replay-bg") {
+        const rp = parsed.searchParams.get("path") || "";
+        if (!rp || !fs.existsSync(rp)) { res.writeHead(404); res.end(); return; }
+        const sim = getReplaySimulation(rp, paths.danserDir, paths.osuSongsDir);
+        const bgPath = sim.meta.bgPath;
+        if (!bgPath || !fs.existsSync(bgPath)) { res.writeHead(404); res.end(); return; }
+        const ext = path.extname(bgPath).toLowerCase();
+        res.writeHead(200, { "Content-Type": MIME[ext] || "image/jpeg", "Cache-Control": "max-age=3600" });
+        fs.createReadStream(bgPath).pipe(res);
+        return;
+      }
+
+      // Real skin metadata & sprite endpoints for instant real-skin canvas preview
+      if (req.method === "GET" && pathname === "/api/skin-info") {
+        const skin = parsed.searchParams.get("skin") || "default";
+        const fb = parsed.searchParams.get("fallback") || paths.defaultFallbackSkin || "default";
+        const skinDir = path.join(paths.osuSkinsDir, skin);
+        const fbDir = path.join(paths.osuSkinsDir, fb);
+        const ini = parseSkinIni(skinDir);
+        const wanted = ["hitcircle", "hitcircleoverlay", "approachcircle", "cursor", "cursortrail", "scorebar-bg"];
+        const sprites = {};
+        for (const name of wanted) {
+          const p = findSkinSprite(skinDir, fbDir, name);
+          if (p) {
+            sprites[name] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&fallback=${encodeURIComponent(fb)}&name=${encodeURIComponent(name)}`;
+          }
+        }
+        return sendJson(res, 200, { ...ini, sprites });
+      }
+
+      if (req.method === "GET" && pathname === "/api/skin-sprite") {
+        const skin = parsed.searchParams.get("skin") || "default";
+        const fb = parsed.searchParams.get("fallback") || paths.defaultFallbackSkin || "default";
+        const name = (parsed.searchParams.get("name") || "").replace(/[^a-zA-Z0-9_-]/g, "");
+        if (!name) { res.writeHead(400); res.end(); return; }
+        const skinDir = path.join(paths.osuSkinsDir, skin);
+        const fbDir = path.join(paths.osuSkinsDir, fb);
+        const p = findSkinSprite(skinDir, fbDir, name);
+        if (!p || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "max-age=600" });
+        fs.createReadStream(p).pipe(res);
+        return;
       }
 
       if (req.method === "POST" && pathname === "/api/upload-osr") {
@@ -395,41 +350,32 @@ function startServer(config = {}) {
       }
 
       if (req.method === "GET" && pathname === "/api/preview-image") {
-        if (!fs.existsSync(paths.previewImagePath)) {
-          res.writeHead(404);
-          res.end();
-          return;
-        }
+        if (!fs.existsSync(paths.previewImagePath)) { res.writeHead(404); res.end(); return; }
         res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
         fs.createReadStream(paths.previewImagePath).pipe(res);
         return;
       }
 
-      if (req.method === "GET" && pathname === "/api/videos") {
-        return sendJson(res, 200, { videos: listVideos() });
-      }
-
-      if (req.method === "DELETE" && pathname.startsWith("/api/videos/")) {
-        const name = path.basename(decodeURIComponent(pathname.slice("/api/videos/".length)));
-        const full = path.join(paths.rendersDir, name);
-        if (fs.existsSync(full)) fs.unlinkSync(full);
-        return sendJson(res, 200, { ok: true, videos: listVideos() });
-      }
-
       if (req.method === "POST" && pathname === "/api/open-folder") {
         const body = await readJsonBody(req);
-        if (body.filePath && fs.existsSync(body.filePath)) {
-          execFile("explorer.exe", [`/select,${body.filePath}`], () => {});
+        const target = body.filePath && fs.existsSync(body.filePath) ? body.filePath : paths.rendersDir;
+        fs.mkdirSync(paths.rendersDir, { recursive: true });
+        if (typeof config.onShowInFolder === "function") {
+          config.onShowInFolder(target);
         } else {
-          execFile("explorer.exe", [paths.rendersDir], () => {});
+          openInExplorerFallback(target, paths.rendersDir);
         }
-        return sendJson(res, 200, { ok: true });
+        return sendJson(res, 200, { ok: true, path: target });
       }
 
       if (req.method === "POST" && pathname === "/api/open-file") {
         const body = await readJsonBody(req);
         if (body.filePath && fs.existsSync(body.filePath)) {
-          execFile("cmd.exe", ["/c", "start", "", body.filePath], { windowsHide: true }, () => {});
+          if (typeof config.onOpenFile === "function") {
+            config.onOpenFile(body.filePath);
+          } else {
+            execFile("cmd.exe", ["/c", "start", "", path.resolve(body.filePath)], { windowsHide: true }, () => {});
+          }
         }
         return sendJson(res, 200, { ok: true });
       }
@@ -439,11 +385,6 @@ function startServer(config = {}) {
           broadcast("db_reindexed", { ok: true });
         });
         return sendJson(res, 200, { started: true });
-      }
-
-      if (req.method === "GET" && pathname.startsWith("/renders/")) {
-        const name = path.basename(decodeURIComponent(pathname.slice("/renders/".length)));
-        return serveVideoRange(req, res, path.join(paths.rendersDir, name));
       }
 
       let relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
@@ -482,7 +423,7 @@ function startServer(config = {}) {
 
 if (require.main === module) {
   startServer().then(({ port }) => {
-    console.log(`OsuReplayStudio running at http://127.0.0.1:${port}`);
+    console.log(`osu! Studio running at http://127.0.0.1:${port}`);
   });
 }
 

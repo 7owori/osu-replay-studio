@@ -1,4 +1,5 @@
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, shell } = require("electron");
+const fs = require("fs");
 const path = require("path");
 const { startServer } = require("./server");
 
@@ -19,14 +20,36 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    const appDir = app.isPackaged ? path.dirname(process.execPath) : __dirname;
+    const rendersDir = path.join(appDir, "Videos");
+    fs.mkdirSync(rendersDir, { recursive: true });
+
     backend = await startServer({
       isPackaged: app.isPackaged,
       userDataDir: app.getPath("userData"),
-      appDir: app.isPackaged ? path.dirname(process.execPath) : __dirname,
+      appDir,
+      rendersDir,
       exePath: process.execPath,
       justUpdated,
       port: 47291,
       onQuitForInstall: () => app.quit(),
+      onShowInFolder: (targetPath) => {
+        const norm = path.resolve(targetPath);
+        if (fs.existsSync(norm)) {
+          if (fs.statSync(norm).isDirectory()) {
+            shell.openPath(norm);
+          } else {
+            shell.showItemInFolder(norm);
+          }
+        } else {
+          fs.mkdirSync(rendersDir, { recursive: true });
+          shell.openPath(rendersDir);
+        }
+      },
+      onOpenFile: (targetPath) => {
+        const norm = path.resolve(targetPath);
+        if (fs.existsSync(norm)) shell.openPath(norm);
+      },
     });
 
     mainWindow = new BrowserWindow({
@@ -34,7 +57,7 @@ if (!gotLock) {
       height: 820,
       minWidth: 1020,
       minHeight: 660,
-      title: "o!rdr Local Studio",
+      title: "osu! Studio",
       backgroundColor: "#161616",
       icon: path.join(__dirname, "build", "icon.ico"),
       autoHideMenuBar: true,

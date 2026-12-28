@@ -23,8 +23,8 @@ namespace OsuReplayStudioUninstaller
             if (!silent)
             {
                 var res = MessageBox.Show(
-                    "Удалить o!rdr Local Studio и его ярлыки с этого компьютера?\n(Ваши отрендеренные видео в папке Видео сохранятся.)",
-                    "Удаление o!rdr Local Studio",
+                    "Удалить osu! Studio и его ярлыки с этого компьютера?",
+                    "Удаление osu! Studio",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question
                 );
@@ -43,6 +43,8 @@ namespace OsuReplayStudioUninstaller
                 Thread.Sleep(350);
 
                 // Remove shortcuts
+                TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "osu! Studio.lnk"));
+                TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "osu! Studio.lnk"));
                 TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "o!rdr Local Studio.lnk"));
                 TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "o!rdr Local Studio.lnk"));
 
@@ -68,8 +70,8 @@ namespace OsuReplayStudioUninstaller
                 if (!silent)
                 {
                     MessageBox.Show(
-                        "o!rdr Local Studio полностью удалён.",
-                        "Удаление o!rdr Local Studio",
+                        "osu! Studio полностью удалён.",
+                        "Удаление osu! Studio",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information
                     );

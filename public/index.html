@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>o!rdr Local Studio</title>
+  <title>osu! Studio</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Bar (Monochrome YaytsePlayer / Yaytsatube style) -->
+    <!-- Top Bar (Monochrome YaytsePlayer / Yaytsatube style + osu! circle logo) -->
     <header class="topbar">
       <div class="topbar-left">
         <button id="btnToggleSidebar" class="icon-btn" type="button" title="Свернуть / развернуть список реплеев" aria-pressed="false">
@@ -18,19 +18,21 @@
           </svg>
         </button>
 
-        <button id="brandEgg" class="brand-egg" type="button" title="o!rdr Local Studio">
-          <svg viewBox="0 0 40 48" fill="none">
-            <path class="egg-shell" d="M20 3C11.2 3 5 17.6 5 28.4C5 38.2 11.4 45 20 45C28.6 45 35 38.2 35 28.4C35 17.6 28.8 3 20 3Z"/>
-            <path class="egg-play" d="M16.5 20.2L26.2 26.2L16.5 32.2V20.2Z"/>
+        <button id="brandLogo" class="brand-logo" type="button" title="osu! Studio">
+          <svg viewBox="0 0 44 44" fill="none">
+            <circle class="osu-disc" cx="22" cy="22" r="18.5"/>
+            <circle class="osu-ring" cx="22" cy="22" r="18.5" stroke-width="3.6"/>
+            <circle class="osu-inner" cx="22" cy="22" r="11.4" stroke-width="1.15"/>
+            <circle class="osu-dot" cx="22" cy="22" r="4.4"/>
           </svg>
         </button>
 
         <div class="brand-text">
           <div class="brand-row">
-            <span class="brand-name">o!rdr Local Studio</span>
-            <span id="appVersion" class="ver-pill">v2.0.0</span>
+            <span class="brand-name">osu! Studio</span>
+            <span id="appVersion" class="ver-pill">v2.1.0</span>
           </div>
-          <span class="brand-sub">danser-go &middot; NVENC &middot; локальный рендер</span>
+          <span class="brand-sub">локальный рендер реплеев &middot; NVENC</span>
         </div>
       </div>
 
@@ -51,7 +53,7 @@
           </svg>
           <span>База карт</span>
         </button>
-        <button id="btnOpenRenders" class="chip" type="button" title="Открыть папку с готовыми видео">
+        <button id="btnOpenRenders" class="chip" type="button" title="Открыть папку Videos внутри программы">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M2.2 4.3A1.3 1.3 0 0 1 3.5 3h3l1.3 1.5h4.7a1.3 1.3 0 0 1 1.3 1.3v6a1.3 1.3 0 0 1-1.3 1.3h-9a1.3 1.3 0 0 1-1.3-1.3V4.3Z"/>
           </svg>
@@ -114,9 +116,9 @@
         </div>
       </aside>
 
-      <!-- Main Studio Area (No right "Готовые видео" panel!) -->
+      <!-- Main Studio Area -->
       <main class="studio-main">
-        <!-- Column 1: Full-Height Settings Card (Zero cramped scrolling!) -->
+        <!-- Column 1: Full-Height Settings Card -->
         <section class="card settings-card">
           <div id="selectedBanner" class="selected-banner">
             <div class="selected-empty">Выбери реплей слева или перетащи файл .osr в окно</div>
@@ -125,7 +127,7 @@
           <div class="seg" role="tablist">
             <button type="button" class="tab" data-tab="video" aria-pressed="true">Видео &amp; GPU</button>
             <button type="button" class="tab" data-tab="skin" aria-pressed="false">Скин &amp; Фон</button>
-            <button type="button" class="tab" data-tab="hud" aria-pressed="false">HUD &amp; o!rdr</button>
+            <button type="button" class="tab" data-tab="hud" aria-pressed="false">HUD &amp; Оверлей</button>
             <button type="button" class="tab" data-tab="audio" aria-pressed="false">Аудио &amp; Клип</button>
           </div>
 
@@ -186,7 +188,7 @@
                   <span class="sq"></span>
                   <span>Экран результатов в конце</span>
                 </label>
-                <label class="egg-toggle" data-zone="hp">
+                <label class="egg-toggle" data-zone="topBar">
                   <input id="optIgnoreFails" type="checkbox" />
                   <span class="sq"></span>
                   <span>Игнорировать фейлы в реплее</span>
@@ -234,9 +236,9 @@
                 <div class="ctrl" data-zone="full">
                   <div class="ctrl-head">
                     <label for="optBgDim">Затемнение</label>
-                    <span class="mono-val"><b id="valBgDim">90</b>%</span>
+                    <span class="mono-val"><b id="valBgDim">85</b>%</span>
                   </div>
-                  <input id="optBgDim" class="slider" type="range" min="0" max="100" value="90" />
+                  <input id="optBgDim" class="slider" type="range" min="0" max="100" value="85" />
                 </div>
 
                 <div class="ctrl" data-zone="full">
@@ -271,27 +273,35 @@
               </div>
             </div>
 
-            <!-- Tab: HUD & o!rdr -->
+            <!-- Tab: HUD & Overlay -->
             <div class="tab-content" id="tab-hud">
+              <div class="hud-style-row">
+                <span class="hud-style-lbl">Стиль оверлея</span>
+                <div class="pill" id="hudStylePill">
+                  <button type="button" data-style="cpol" aria-pressed="true">cpol (современный)</button>
+                  <button type="button" data-style="classic" aria-pressed="false">Классический</button>
+                </div>
+              </div>
+
               <div class="toggle-grid">
                 <label class="egg-toggle" data-zone="full"><input id="optShowHud" type="checkbox" checked /><span class="sq"></span><span><b>Показывать HUD</b></span></label>
+                <label class="egg-toggle" data-zone="topBar"><input id="optShowTopBar" type="checkbox" checked /><span class="sq"></span><span>Верхняя панель (★ / BPM / счёт)</span></label>
+                <label class="egg-toggle" data-zone="topBar"><input id="optShowScore" type="checkbox" checked /><span class="sq"></span><span>Счёт, точность и ранг</span></label>
+                <label class="egg-toggle" data-zone="topBar"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP и прогресса</span></label>
+                <label class="egg-toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span class="sq"></span><span>График (aim / speed / reading)</span></label>
+                <label class="egg-toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span class="sq"></span><span>Клавиши K1/K2 (визуализатор)</span></label>
+                <label class="egg-toggle" data-zone="keys"><input id="optShowTapBpm" type="checkbox" checked /><span class="sq"></span><span>BPM нажатий у клавиш</span></label>
+                <label class="egg-toggle" data-zone="combo"><input id="optShowCombo" type="checkbox" checked /><span class="sq"></span><span>Комбо</span></label>
                 <label class="egg-toggle" data-zone="pp"><input id="optShowPP" type="checkbox" checked /><span class="sq"></span><span>PP-счётчик</span></label>
                 <label class="egg-toggle" data-zone="pp"><input id="optShowFcPP" type="checkbox" checked /><span class="sq"></span><span>PP если FC (без миссов)</span></label>
-                <label class="egg-toggle" data-zone="bpm"><input id="optShowTapBpm" type="checkbox" checked /><span class="sq"></span><span>BPM нажатий (у клавиш)</span></label>
-                <label class="egg-toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span class="sq"></span><span>Счётчик 100 / 50 / Miss</span></label>
-                <label class="egg-toggle" data-zone="hitCounter"><input id="optShowSliderBreaks" type="checkbox" checked /><span class="sq"></span><span>Счётчик SliderBreaks</span></label>
+                <label class="egg-toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span class="sq"></span><span>Шкала точности (прозрачная)</span></label>
                 <label class="egg-toggle" data-zone="ur"><input id="optShowUR" type="checkbox" checked /><span class="sq"></span><span>Unstable Rate (UR)</span></label>
-                <label class="egg-toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span class="sq"></span><span>Hit Error Bar</span></label>
+                <label class="egg-toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span class="sq"></span><span>Счётчик Ok / Meh / Miss</span></label>
+                <label class="egg-toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span class="sq"></span><span>Иконки модов (без Lazer)</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optShowBoundaries" type="checkbox" /><span class="sq"></span><span>Рамка игрового поля</span></label>
                 <label class="egg-toggle" data-zone="aimError"><input id="optShowAimError" type="checkbox" /><span class="sq"></span><span>Aim Error Meter</span></label>
-                <label class="egg-toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span class="sq"></span><span>График сложности (Strain)</span></label>
-                <label class="egg-toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span class="sq"></span><span>Нажатия клавиш (K1/K2)</span></label>
-                <label class="egg-toggle" data-zone="score"><input id="optShowScore" type="checkbox" checked /><span class="sq"></span><span>Счёт и точность</span></label>
-                <label class="egg-toggle" data-zone="combo"><input id="optShowCombo" type="checkbox" checked /><span class="sq"></span><span>Комбо</span></label>
-                <label class="egg-toggle" data-zone="hp"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP</span></label>
-                <label class="egg-toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span class="sq"></span><span>Иконки модов (со скина)</span></label>
-                <label class="egg-toggle" data-zone="playfield"><input id="optShowBoundaries" type="checkbox" checked /><span class="sq"></span><span>Рамка игрового поля</span></label>
                 <label class="egg-toggle" data-zone="scoreboard"><input id="optShowScoreboard" type="checkbox" /><span class="sq"></span><span>Таблица очков (Scoreboard)</span></label>
-                <label class="egg-toggle" data-zone="score"><input id="optClassicScore" type="checkbox" /><span class="sq"></span><span>Classic Score</span></label>
+                <label class="egg-toggle" data-zone="topBar"><input id="optClassicScore" type="checkbox" /><span class="sq"></span><span>Classic Score</span></label>
               </div>
             </div>
 
@@ -348,39 +358,47 @@
           </div>
         </section>
 
-        <!-- Column 2: Spacious 16:9 Real Danser Preview + Unified Render Action -->
+        <!-- Column 2: Strict 16:9 Instant Interactive Preview + Unified Render Action -->
         <section class="right-col">
           <div class="card preview-card">
             <div class="preview-head">
               <div class="preview-head-left">
                 <span id="pvDot" class="pv-dot"></span>
-                <span class="preview-title">Превью кадра</span>
+                <span class="preview-title">Предпросмотр 16:9</span>
                 <div id="pvSpecPills" class="spec-pills"></div>
               </div>
-              <div class="pv-time" title="Момент карты для превью">
-                <button id="btnPvPrev" class="pv-btn" type="button">&minus;15с</button>
-                <input id="pvTimeSec" type="number" min="1" max="999" value="45" class="pv-input" />
-                <span class="pv-unit">с</span>
-                <button id="btnPvNext" class="pv-btn" type="button">+15с</button>
-                <button id="btnPvRefresh" class="pv-btn" type="button" title="Обновить кадр сейчас">&#8635;</button>
+              <div class="pv-head-right">
+                <button id="btnPvPlay" class="chip sm primary" type="button" title="Запустить / остановить живой предпросмотр (Пробел)">&#9654; Плей</button>
+                <button id="btnPvSnapshot" class="chip sm" type="button" title="Снять эталонный кадр напрямую из видеодвижка">Кадр движка</button>
               </div>
             </div>
 
-            <div id="pvStage" class="preview-stage">
-              <img id="pvRealImg" class="pv-real-img" alt="Превью кадра danser" hidden />
-              <div id="pvPlaceholder" class="pv-placeholder">
-                <div class="spinner"></div>
-                <span id="pvPlaceholderText">Выбери реплей для реального превью…</span>
-              </div>
+            <!-- Container-query strict 16:9 wrapper: NEVER turns square! -->
+            <div class="preview-stage-outer">
+              <div id="pvStage" class="preview-stage">
+                <canvas id="pvCanvas" width="1280" height="720"></canvas>
+                <img id="pvEngineImg" class="pv-engine-img" alt="Эталонный кадр" hidden />
+                <div id="pvPlaceholder" class="pv-placeholder">
+                  <span id="pvPlaceholderText">Выбери реплей для мгновенного предпросмотра</span>
+                </div>
 
-              <div id="pvLoadingBadge" class="pv-badge" hidden>
-                <span class="mini-spin"></span>
-                <span>Обновление кадра…</span>
-              </div>
+                <div id="pvLoadingBadge" class="pv-badge" hidden>
+                  <span class="mini-spin"></span>
+                  <span id="pvLoadingText">Снимаю кадр…</span>
+                </div>
 
-              <div id="pvZoneBox" class="pv-zone" hidden>
-                <span id="pvZoneLabel" class="pv-zone-lbl"></span>
+                <!-- Pixel-exact hover zone callout aligned to strict 16:9 stage -->
+                <div id="pvZoneBox" class="pv-zone" hidden>
+                  <span id="pvZoneLabel" class="pv-zone-lbl"></span>
+                </div>
               </div>
+            </div>
+
+            <!-- Interactive Live Scrub Bar -->
+            <div class="pv-scrub-row">
+              <span id="pvCurTime" class="pv-time-mono">0:00</span>
+              <input id="pvScrub" class="slider pv-scrub-slider" type="range" min="0" max="100" value="35" step="0.1" />
+              <span id="pvDurTime" class="pv-time-mono">0:00</span>
             </div>
 
             <div class="pv-strip">
@@ -444,16 +462,18 @@
   <!-- Full-window Drag & Drop Overlay -->
   <div id="dropOverlay">
     <b>Отпусти .osr файл</b>
-    <span>Реплей сразу загрузится и подготовится к рендеру</span>
+    <span>Реплей сразу загрузится для предпросмотра и рендера</span>
   </div>
 
-  <!-- YaytsePlayer / Yaytsatube Bouncing-Egg Update Overlay -->
+  <!-- Monochrome osu!-circle Update Overlay -->
   <div id="updOver" hidden>
-    <svg viewBox="0 0 80 96" fill="none">
-      <path class="egg-shell" d="M40 6C22.4 6 10 35.2 10 56.8C10 76.4 22.8 90 40 90C57.2 90 70 76.4 70 56.8C70 35.2 57.6 6 40 6Z"/>
-      <path class="egg-play" d="M33 40.4L52.4 52.4L33 64.4V40.4Z"/>
+    <svg viewBox="0 0 80 80" fill="none">
+      <circle class="osu-disc" cx="40" cy="40" r="33"/>
+      <circle class="osu-ring" cx="40" cy="40" r="33" stroke-width="6.5"/>
+      <circle class="osu-inner" cx="40" cy="40" r="20.5" stroke-width="2"/>
+      <circle class="osu-dot" cx="40" cy="40" r="8"/>
     </svg>
-    <b id="updOverTitle">Обновляю o!rdr Local Studio…</b>
+    <b id="updOverTitle">Обновляю osu! Studio…</b>
     <span id="updOverSub">Скачиваю новую версию с GitHub</span>
     <i id="updOverBar"></i>
   </div>

@@ -1,7 +1,7 @@
 {
   "name": "osu-replay-studio",
-  "version": "2.0.0",
-  "description": "Local o!rdr-style osu! replay video renderer powered by danser-go and FFmpeg NVENC",
+  "version": "2.1.0",
+  "description": "osu! Studio — локальный рендер реплеев osu! с cpol-оверлеем и NVENC",
   "author": "owori",
   "main": "electron-main.js",
   "scripts": {
@@ -12,7 +12,7 @@
   },
   "build": {
     "appId": "com.owori.osureplaystudio",
-    "productName": "o!rdr Local Studio",
+    "productName": "osu! Studio",
     "executableName": "OsuReplayStudio",
     "asar": false,
     "directories": {

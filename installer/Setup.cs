@@ -287,7 +287,7 @@ namespace OsuReplayStudioSetup
 
     internal static class InstallerCore
     {
-        public const string AppVersion = "2.0.0";
+        public const string AppVersion = "2.1.0";
         private const string FooterMagic = "ORSZIP01";
 
         [DllImport("shell32.dll")]
@@ -336,8 +336,8 @@ namespace OsuReplayStudioSetup
             bool registerApp,
             Action<int, string> onProgress)
         {
-            onProgress(4, "Закрываю запущенные копии o!rdr Local Studio…");
-            foreach (var name in new[] { "OsuReplayStudio", "o!rdr Local Studio", "danser-cli" })
+            onProgress(4, "Закрываю запущенные копии osu! Studio…");
+            foreach (var name in new[] { "OsuReplayStudio", "o!rdr Local Studio", "osu! Studio", "danser-cli", "overlay-render" })
             {
                 foreach (var p in Process.GetProcessesByName(name))
                 {
@@ -347,8 +347,9 @@ namespace OsuReplayStudioSetup
             Thread.Sleep(300);
 
             Directory.CreateDirectory(targetDir);
+            Directory.CreateDirectory(Path.Combine(targetDir, "Videos"));
 
-            onProgress(10, "Распаковываю приложение, danser-go и FFmpeg NVENC…");
+            onProgress(10, "Распаковываю osu! Studio и компоненты рендера…");
             FileStream ownedFile = null;
             try
             {
@@ -406,20 +407,20 @@ namespace OsuReplayStudioSetup
             if (desktopShortcut)
             {
                 onProgress(89, "Создаю ярлык на рабочем столе…");
-                var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "o!rdr Local Studio.lnk");
-                CreateShortcut(lnk, exePath, targetDir, "o!rdr Local Studio — локальный рендер реплеев osu!");
+                var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "osu! Studio.lnk");
+                CreateShortcut(lnk, exePath, targetDir, "osu! Studio — локальный рендер реплеев osu!");
             }
 
             if (startMenuShortcut)
             {
                 onProgress(93, "Добавляю ярлык в меню «Пуск»…");
-                var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "o!rdr Local Studio.lnk");
-                CreateShortcut(lnk, exePath, targetDir, "o!rdr Local Studio — локальный рендер реплеев osu!");
+                var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "osu! Studio.lnk");
+                CreateShortcut(lnk, exePath, targetDir, "osu! Studio — локальный рендер реплеев osu!");
             }
 
             if (registerApp)
             {
-                onProgress(97, "Регистрирую o!rdr Local Studio в Windows…");
+                onProgress(97, "Регистрирую osu! Studio в Windows…");
                 RegisterWindowsApp(targetDir, exePath, uninstPath);
             }
 
@@ -439,7 +440,7 @@ namespace OsuReplayStudioSetup
 
             using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\OsuReplayStudio"))
             {
-                k.SetValue("DisplayName", "o!rdr Local Studio");
+                k.SetValue("DisplayName", "osu! Studio");
                 k.SetValue("DisplayIcon", iconVal);
                 k.SetValue("DisplayVersion", AppVersion);
                 k.SetValue("Publisher", "owori");
@@ -513,7 +514,7 @@ namespace OsuReplayStudioSetup
 
         public SetupForm()
         {
-            Text = "Установка — o!rdr Local Studio";
+            Text = "Установка — osu! Studio";
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -565,7 +566,7 @@ namespace OsuReplayStudioSetup
 
             Controls.Add(new Label
             {
-                Text = "o!rdr Local Studio",
+                Text = "osu! Studio",
                 Location = new Point(106, 24),
                 AutoSize = true,
                 Font = new Font("Segoe UI Semibold", 19f),
@@ -574,7 +575,7 @@ namespace OsuReplayStudioSetup
 
             Controls.Add(new Label
             {
-                Text = "Локальный рендер реплеев osu! (danser-go + NVENC) · v" + InstallerCore.AppVersion,
+                Text = "Локальный рендер реплеев osu! с NVENC · v" + InstallerCore.AppVersion,
                 Location = new Point(108, 61),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9.2f),
@@ -631,12 +632,12 @@ namespace OsuReplayStudioSetup
 
             _cbDesktop = MakeEggCheck("Создать ярлык на рабочем столе", new Point(28, 184), true);
             _cbStartMenu = MakeEggCheck("Добавить ярлык в меню «Пуск»", new Point(28, 214), true);
-            _cbLaunch = MakeEggCheck("Запустить o!rdr Local Studio сразу после установки", new Point(28, 244), true);
+            _cbLaunch = MakeEggCheck("Запустить osu! Studio сразу после установки", new Point(28, 244), true);
             Controls.AddRange(new Control[] { _cbDesktop, _cbStartMenu, _cbLaunch });
 
             _statusLbl = new Label
             {
-                Text = "Готово к установке (всё включено: danser-go, FFmpeg NVENC, база карт)",
+                Text = "Готово к установке (всё включено, папка Videos создаётся внутри программы)",
                 Location = new Point(28, 286),
                 Size = new Size(468, 22),
                 ForeColor = MutedCol,
@@ -749,7 +750,7 @@ namespace OsuReplayStudioSetup
                         _installBtn.Text = "Готово";
                         _installBtn.Enabled = true;
                         _statusLbl.ForeColor = Accent;
-                        _statusLbl.Text = "o!rdr Local Studio установлен и готов к работе!";
+                        _statusLbl.Text = "osu! Studio установлен и готов к работе!";
                     });
                 }
                 catch (Exception ex)
