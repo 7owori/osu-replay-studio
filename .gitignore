@@ -1,0 +1,10 @@
+node_modules/
+dist/
+bin/
+renders/
+uploads/
+user_preset.json
+*.log
+*.mp4
+*.osr
+*.osk
