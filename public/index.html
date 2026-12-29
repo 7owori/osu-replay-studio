@@ -30,7 +30,7 @@
         <div class="brand-text">
           <div class="brand-row">
             <span class="brand-name">osu! Studio</span>
-            <span id="appVersion" class="ver-pill">v2.3.0</span>
+            <span id="appVersion" class="ver-pill">v2.4.0</span>
           </div>
           <span class="brand-sub">локальный рендер реплеев &middot; NVENC</span>
         </div>
@@ -302,11 +302,11 @@
                 <label class="egg-toggle" data-zone="pp"><input id="optShowFcPP" type="checkbox" checked /><span class="sq"></span><span>PP если FC (без миссов)</span></label>
                 <label class="egg-toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span class="sq"></span><span>Шкала точности (прозрачная)</span></label>
                 <label class="egg-toggle" data-zone="ur"><input id="optShowUR" type="checkbox" checked /><span class="sq"></span><span>Unstable Rate (UR)</span></label>
-                <label class="egg-toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span class="sq"></span><span>Счётчик Ok / Meh / Miss</span></label>
+                <label class="egg-toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span class="sq"></span><span>Счётчик 100 / 50 / Miss / SB</span></label>
                 <label class="egg-toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span class="sq"></span><span>Иконки модов (без Lazer)</span></label>
+                <label class="egg-toggle" data-zone="playfield"><input id="optShowSkinBorder" type="checkbox" checked /><span class="sq"></span><span>Рамка из скина <small id="skinBorderHint" style="color:var(--dim)"></small></span></label>
                 <label class="egg-toggle" data-zone="playfield"><input id="optShowBoundaries" type="checkbox" /><span class="sq"></span><span>Рамка игрового поля</span></label>
                 <label class="egg-toggle" data-zone="aimError"><input id="optShowAimError" type="checkbox" /><span class="sq"></span><span>Aim Error Meter</span></label>
-                <label class="egg-toggle" data-zone="scoreboard"><input id="optShowScoreboard" type="checkbox" /><span class="sq"></span><span>Таблица очков (Scoreboard)</span></label>
                 <label class="egg-toggle" data-zone="topBar"><input id="optClassicScore" type="checkbox" /><span class="sq"></span><span>Classic Score</span></label>
               </div>
             </div>
@@ -374,7 +374,17 @@
                 <div id="pvSpecPills" class="spec-pills"></div>
               </div>
               <div class="pv-head-right">
-                <button id="btnPvPlay" class="chip sm primary" type="button" title="Запустить / остановить живой предпросмотр (Пробел)">&#9654; Плей</button>
+                <button id="btnPvMute" class="icon-btn sm" type="button" title="Включить / выключить звук предпросмотра">
+                  <svg id="icoVolOn" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.2 7v4h3l3.6 3V4L6.2 7H3.2Z"/>
+                    <path d="M12.6 6.2a4 4 0 0 1 0 5.6"/>
+                    <path d="M14.7 4.2a6.8 6.8 0 0 1 0 9.6"/>
+                  </svg>
+                  <svg id="icoVolOff" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden>
+                    <path d="M3.2 7v4h3l3.6 3V4L6.2 7H3.2Z"/>
+                    <path d="M12.5 7l3.5 4M16 7l-3.5 4"/>
+                  </svg>
+                </button>
                 <button id="btnPvSnapshot" class="chip sm" type="button" title="Снять эталонный кадр напрямую из видеодвижка">Кадр движка</button>
               </div>
             </div>
@@ -400,11 +410,25 @@
               </div>
             </div>
 
-            <!-- Interactive Live Scrub Bar -->
-            <div class="pv-scrub-row">
-              <span id="pvCurTime" class="pv-time-mono">0:00</span>
-              <input id="pvScrub" class="slider pv-scrub-slider" type="range" min="0" max="100" value="35" step="0.1" />
-              <span id="pvDurTime" class="pv-time-mono">0:00</span>
+            <!-- Rewind-style Transport & Scrub Bar with Real Beatmap Audio -->
+            <audio id="pvAudio" preload="auto"></audio>
+            <div class="pv-transport">
+              <div class="pv-transport-btns">
+                <button id="btnPvBack5" class="chip sm" type="button" title="Назад 5 сек (←)">&minus;5с</button>
+                <button id="btnPvPlay" class="chip sm primary" type="button" title="Плей / Пауза (Пробел)">&#9654; Плей</button>
+                <button id="btnPvFwd5" class="chip sm" type="button" title="Вперёд 5 сек (→)">+5с</button>
+              </div>
+              <div class="pv-scrub-row">
+                <span id="pvCurTime" class="pv-time-mono">0:00</span>
+                <input id="pvScrub" class="slider pv-scrub-slider" type="range" min="0" max="100" value="35" step="0.05" />
+                <span id="pvDurTime" class="pv-time-mono">0:00</span>
+              </div>
+              <div class="pill pv-speed-pill" id="pvSpeedPill" title="Скорость предпросмотра">
+                <button type="button" data-spd="0.5" aria-pressed="false">0.5&times;</button>
+                <button type="button" data-spd="0.75" aria-pressed="false">0.75&times;</button>
+                <button type="button" data-spd="1" aria-pressed="true">1&times;</button>
+                <button type="button" data-spd="1.5" aria-pressed="false">1.5&times;</button>
+              </div>
             </div>
 
             <div class="pv-strip">

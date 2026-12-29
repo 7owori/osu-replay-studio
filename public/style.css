@@ -725,17 +725,33 @@ select.field-input option { background: var(--card); color: var(--title); }
   white-space: nowrap;
 }
 
-/* Scrub Bar */
-.pv-scrub-row {
+/* Rewind-style Transport & Scrub Bar */
+.pv-transport {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
+.pv-transport-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.pv-scrub-row {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pv-speed-pill { flex: none; padding: 2px; border-radius: 8px; }
+.pv-speed-pill button { height: 22px; padding: 0 7px; font: 500 11px var(--mono); border-radius: 6px; }
 .pv-time-mono {
   font: 500 11.5px var(--mono);
   color: var(--muted);
-  min-width: 36px;
+  min-width: 34px;
 }
 .pv-time-mono:last-child { text-align: right; }
 .pv-scrub-slider { margin: 0; flex: 1; }

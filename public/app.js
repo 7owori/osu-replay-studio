@@ -10,13 +10,15 @@ let lastOutputPath = null;
 let isRendering = false;
 let hudStyle = "cpol";
 
-// Live Instant 60 FPS Preview State
+// Live Instant 60 FPS Rewind-style Preview State + Real Audio
 let simData = null;
 let bgImage = null;
-let skinInfo = { colors: [[255, 192, 0], [0, 202, 0], [18, 124, 255], [242, 24, 57]], sprites: {} };
+let skinInfo = { colors: [[255, 192, 0], [0, 202, 0], [18, 124, 255], [242, 24, 57]], hasSkinBorder: false, sprites: {} };
 let skinImages = {};
 let pvPlaying = false;
 let pvCurMapMs = 30000;
+let pvSpeed = 1.0;
+let pvMuted = false;
 let pvLastRaf = 0;
 let pvRafId = null;
 
@@ -124,18 +126,17 @@ function modBadgesHtml(mods) {
 // ============================================================
 const ZONES_CPOL = {
   full:       { left: "0.5%", top: "0.5%", width: "99%",  height: "99%",  label: "Весь экран" },
-  playfield:  { left: "16%",  top: "6%",   width: "68%",  height: "87%",  label: "Игровое поле" },
-  topBar:     { left: "27%",  top: "0.3%", width: "46%",  height: "5%",   label: "Верхняя панель (★ / BPM / счёт)" },
+  playfield:  { left: "16%",  top: "5%",   width: "68%",  height: "89%",  label: "Игровое поле / Рамка" },
+  topBar:     { left: "27%",  top: "0.5%", width: "46%",  height: "7.5%", label: "Верхняя панель (HP / ★ / BPM / счёт)" },
   strain:     { left: "0.8%", top: "7.2%", width: "14.8%",height: "12.5%",label: "График (aim / speed / reading)" },
+  hitCounter: { left: "0.8%", top: "20.2%",width: "14.5%",height: "5.2%", label: "Счётчик 100 / 50 / Miss / SB" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
   keys:       { left: "81%",  top: "43.5%",width: "18%",  height: "11%",  label: "Клавиши K1/K2 + BPM" },
-  combo:      { left: "34%",  top: "94%",  width: "7%",   height: "5.5%", label: "Комбо" },
-  ur:         { left: "46%",  top: "92.5%",width: "4.5%", height: "4%",   label: "Unstable Rate (UR)" },
-  hitCounter: { left: "50.5%",top: "92.5%",width: "6.5%", height: "4%",   label: "Счётчик OK / MEH / MISS" },
-  hitError:   { left: "41.5%",top: "96.2%",width: "17%",  height: "3.2%", label: "Шкала точности (прозрачная)" },
-  pp:         { left: "59.5%",top: "94%",  width: "11.5%",height: "5.5%", label: "PP / динамический FC PP" },
+  combo:      { left: "34%",  top: "91.5%",width: "7%",   height: "6%",   label: "Комбо (подпрыгивает на 100x)" },
+  ur:         { left: "47%",  top: "89.5%",width: "6%",   height: "4.5%", label: "Unstable Rate (UR)" },
+  hitError:   { left: "41.5%",top: "93.8%",width: "17%",  height: "3.8%", label: "Шкала точности (прозрачная)" },
+  pp:         { left: "59.5%",top: "91.5%",width: "11.5%",height: "6%",   label: "PP / динамический FC PP" },
   aimError:   { left: "86%",  top: "74%",  width: "13%",  height: "22%",  label: "Aim Error Meter" },
-  scoreboard: { left: "0.8%", top: "24%",  width: "15.5%",height: "42%",  label: "Таблица очков" },
 };
 
 const ZONES_CLASSIC = {
@@ -147,11 +148,10 @@ const ZONES_CLASSIC = {
   keys:       { left: "86%",  top: "38%",  width: "13.5%",height: "28%",  label: "Клавиши K1/K2 + BPM" },
   combo:      { left: "0.5%", top: "84%",  width: "15%",  height: "15%",  label: "Комбо" },
   ur:         { left: "44%",  top: "89%",  width: "12%",  height: "5%",   label: "Unstable Rate (UR)" },
-  hitCounter: { left: "0.5%", top: "23%",  width: "17%",  height: "7%",   label: "100 / 50 / Miss" },
+  hitCounter: { left: "0.5%", top: "23%",  width: "17%",  height: "7%",   label: "100 / 50 / Miss / SB" },
   hitError:   { left: "38%",  top: "94%",  width: "24%",  height: "5.5%", label: "Шкала точности" },
   pp:         { left: "0.5%", top: "16%",  width: "21%",  height: "8%",   label: "PP / FC PP" },
   aimError:   { left: "86%",  top: "74%",  width: "13%",  height: "22%",  label: "Aim Error Meter" },
-  scoreboard: { left: "0.5%", top: "42%",  width: "16%",  height: "28%",  label: "Таблица очков" },
 };
 
 // ============================================================
@@ -172,6 +172,8 @@ async function loadSkinSprites() {
   try {
     const info = await fetch(`/api/skin-info?skin=${encodeURIComponent(skin)}&fallback=${encodeURIComponent(fb)}`).then((r) => r.json());
     skinInfo = info;
+    const hint = $("skinBorderHint");
+    if (hint) hint.textContent = info.hasSkinBorder ? "(найдена)" : "(нет в скине)";
     const loaded = {};
     await Promise.all(
       Object.entries(info.sprites || {}).map(async ([k, url]) => {
@@ -181,6 +183,31 @@ async function loadSkinSprites() {
     skinImages = loaded;
     drawPreviewFrame();
   } catch {}
+}
+
+function syncAudioParams() {
+  const aud = $("pvAudio");
+  if (!aud) return;
+  const gVol = Number($("optVolGlobal").value) / 100;
+  const mVol = Number($("optVolMusic").value) / 100;
+  aud.volume = pvMuted ? 0 : Math.max(0, Math.min(1, gVol * mVol));
+  const rate = (simData?.meta?.clockRate || 1.0) * pvSpeed;
+  try { aud.playbackRate = Math.max(0.25, Math.min(4.0, rate)); } catch {}
+}
+
+function seekPreviewTo(ms) {
+  if (!simData) return;
+  const start = simData.meta?.mapStart || 0;
+  const end = Math.max(start + 5000, simData.meta?.mapEnd || 60000);
+  pvCurMapMs = Math.max(0, Math.min(end, ms));
+  $("pvScrub").value = String((pvCurMapMs / 1000).toFixed(2));
+  $("pvCurTime").textContent = fmtClock(pvCurMapMs);
+  const aud = $("pvAudio");
+  if (aud && simData.meta?.hasAudio && aud.readyState >= 1) {
+    try { aud.currentTime = pvCurMapMs / 1000; } catch {}
+  }
+  resetPvAnim();
+  drawPreviewFrame();
 }
 
 async function loadReplayPreviewData(replay) {
@@ -195,6 +222,19 @@ async function loadReplayPreviewData(replay) {
     const data = await fetch(`/api/replay-data?path=${encodeURIComponent(replay.filePath)}`).then((r) => r.json());
     simData = data;
 
+    // Wire real beatmap audio for Rewind-style playback!
+    const aud = $("pvAudio");
+    if (aud) {
+      aud.pause();
+      if (data.meta?.hasAudio) {
+        aud.src = `/api/replay-audio?path=${encodeURIComponent(replay.filePath)}`;
+        aud.load();
+        syncAudioParams();
+      } else {
+        aud.removeAttribute("src");
+      }
+    }
+
     // Load beatmap background in parallel
     bgImage = data.meta?.hasBg
       ? await loadImg(`/api/replay-bg?path=${encodeURIComponent(replay.filePath)}`)
@@ -207,12 +247,13 @@ async function loadReplayPreviewData(replay) {
     scrub.max = String(Math.ceil(end / 1000));
     // Jump straight into active gameplay (~30% of map)
     pvCurMapMs = start + (end - start) * 0.30;
-    scrub.value = String((pvCurMapMs / 1000).toFixed(1));
+    scrub.value = String((pvCurMapMs / 1000).toFixed(2));
     $("pvDurTime").textContent = fmtClock(end);
     $("pvCurTime").textContent = fmtClock(pvCurMapMs);
 
     $("pvPlaceholder").hidden = true;
     $("pvDot").classList.remove("busy");
+    resetPvAnim();
     drawPreviewFrame();
   } catch {
     $("pvDot").classList.remove("busy");
@@ -225,17 +266,26 @@ function togglePreviewPlayback() {
   $("pvEngineImg").hidden = true;
   pvPlaying = !pvPlaying;
   $("btnPvPlay").innerHTML = pvPlaying ? "&#9208; Пауза" : "&#9654; Плей";
+  const aud = $("pvAudio");
   if (pvPlaying) {
+    if (aud && simData.meta?.hasAudio) {
+      syncAudioParams();
+      try { aud.currentTime = Math.max(0, pvCurMapMs / 1000); } catch {}
+      aud.play().catch(() => {});
+    }
     pvLastRaf = performance.now();
     pvRafId = requestAnimationFrame(previewTick);
   } else {
     cancelAnimationFrame(pvRafId);
+    if (aud) aud.pause();
   }
 }
 
 function stopPreviewPlayback() {
   pvPlaying = false;
   cancelAnimationFrame(pvRafId);
+  const aud = $("pvAudio");
+  if (aud) aud.pause();
   $("btnPvPlay").innerHTML = "&#9654; Плей";
 }
 
@@ -244,12 +294,24 @@ function previewTick(now) {
   const dt = Math.min(50, now - pvLastRaf);
   pvLastRaf = now;
   const clockRate = simData.meta?.clockRate || 1.0;
-  pvCurMapMs += dt * clockRate;
+  const aud = $("pvAudio");
+  if (aud && simData.meta?.hasAudio && !aud.paused && aud.readyState >= 2) {
+    // Lock directly to WebAudio/HTML5 audio clock -> 0ms exact A/V sync just like Rewind!
+    pvCurMapMs = aud.currentTime * 1000;
+  } else {
+    pvCurMapMs += dt * clockRate * pvSpeed;
+  }
   const end = simData.meta?.mapEnd || 60000;
   const start = simData.meta?.mapStart || 0;
-  if (pvCurMapMs > end) pvCurMapMs = start;
+  if (pvCurMapMs > end + 800) {
+    pvCurMapMs = start;
+    if (aud && simData.meta?.hasAudio) {
+      try { aud.currentTime = start / 1000; } catch {}
+    }
+    resetPvAnim();
+  }
 
-  $("pvScrub").value = String((pvCurMapMs / 1000).toFixed(1));
+  $("pvScrub").value = String((pvCurMapMs / 1000).toFixed(2));
   $("pvCurTime").textContent = fmtClock(pvCurMapMs);
   drawPreviewFrame();
   pvRafId = requestAnimationFrame(previewTick);
@@ -355,30 +417,76 @@ function drawPreviewFrame() {
   const pfY = (H - pfH) / 2 + H * 0.015;
   const pfScale = pfW / 512;
 
+  const hasSkinBorderDrawn = Boolean(o.showSkinBorder && skinImages["scorebar-bg"]);
+  if (hasSkinBorderDrawn) {
+    ctx.drawImage(skinImages["scorebar-bg"], 0, 0, W, H);
+  }
   if (o.showPlayfieldBorder) {
     ctx.strokeStyle = "rgba(255,255,255,0.45)";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(pfX - 8, pfY - 8, pfW + 16, pfH + 16);
   }
 
-  // 3. Real .osu HitObjects with Real Skin Sprites & Colors
+  // Helper: evaluate point on slider curve at progress u in [0, 1]
+  function evalSliderPos(pts, slides, u) {
+    const total = Math.max(1, slides || 1);
+    const raw = Math.max(0, Math.min(total, u * total));
+    const idx = Math.min(total - 1, Math.floor(raw));
+    let lu = raw - idx;
+    if (idx % 2 === 1) lu = 1 - lu;
+    const f = lu * (pts.length - 1);
+    const i0 = Math.min(pts.length - 2, Math.max(0, Math.floor(f)));
+    const fr = f - i0;
+    return [
+      pts[i0][0] + (pts[i0 + 1][0] - pts[i0][0]) * fr,
+      pts[i0][1] + (pts[i0 + 1][1] - pts[i0][1]) * fr,
+    ];
+  }
+
+  // 3. Rewind-style .osu HitObjects: Follow Points, Bezier Sliders + Moving Slider Ball, Real Skin Digits!
   const preempt = meta.preempt || 600;
   const radiusPx = (meta.radius || 36) * pfScale;
   const colors = skinInfo.colors && skinInfo.colors.length ? skinInfo.colors : [[255, 192, 0]];
   const objs = simData.hitObjects || [];
   let comboColorIdx = 0;
 
-  // Collect visible objects (drawn in reverse so earliest is on top!)
   const visible = [];
   for (let i = 0; i < objs.length; i++) {
     const ob = objs[i];
     if (ob.nc) comboColorIdx = (comboColorIdx + 1) % colors.length;
     if (ob.t > mapMs + preempt) break;
-    if (ob.e + 180 >= mapMs) {
-      visible.push({ ob, col: colors[comboColorIdx] });
+    if (ob.e + 220 >= mapMs) {
+      visible.push({ ob, idx: i, col: colors[comboColorIdx] });
     }
   }
 
+  // 3a. Follow Points between consecutive same-combo visible objects
+  for (let i = 0; i < visible.length - 1; i++) {
+    const a = visible[i].ob;
+    const b = visible[i + 1].ob;
+    if (b.nc || a.k === "p" || b.k === "p") continue;
+    const ax = (a.k === "s" && a.pts?.length ? a.pts[a.pts.length - 1][0] : a.x);
+    const ay = (a.k === "s" && a.pts?.length ? a.pts[a.pts.length - 1][1] : a.y);
+    const dist = Math.hypot(b.x - ax, b.y - ay);
+    if (dist < 42) continue;
+    const dtB = b.t - mapMs;
+    if (dtB <= 0 || dtB > preempt) continue;
+    const fa = Math.min(0.65, (1 - dtB / preempt) * 0.75);
+    ctx.save();
+    ctx.fillStyle = `rgba(255,255,255,${fa.toFixed(2)})`;
+    const dots = Math.min(9, Math.max(2, Math.floor(dist / 32)));
+    for (let d = 1; d <= dots; d++) {
+      const u = d / (dots + 1);
+      const fx = pfX + (ax + (b.x - ax) * u) * pfScale;
+      const fy = pfY + (ay + (b.y - ay) * u) * pfScale;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2.2 * S, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 3b. Draw visible hitobjects back-to-front
   for (let i = visible.length - 1; i >= 0; i--) {
     const { ob, col } = visible[i];
     const cx = pfX + ob.x * pfScale;
@@ -391,7 +499,7 @@ function drawPreviewFrame() {
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
 
-    // Slider body
+    // Smooth curved slider body + reverse arrow + moving slider ball & follow circle!
     if (ob.k === "s" && ob.pts && ob.pts.length > 1) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -400,47 +508,148 @@ function drawPreviewFrame() {
       for (let j = 1; j < ob.pts.length; j++) {
         ctx.lineTo(pfX + ob.pts[j][0] * pfScale, pfY + ob.pts[j][1] * pfScale);
       }
-      ctx.strokeStyle = "rgba(255,255,255,0.72)";
-      ctx.lineWidth = radiusPx * 1.92;
+      ctx.strokeStyle = "rgba(255,255,255,0.78)";
+      ctx.lineWidth = radiusPx * 1.94;
       ctx.stroke();
-      ctx.strokeStyle = "rgba(18,18,22,0.82)";
+      ctx.strokeStyle = o.useSkinColors
+        ? `rgba(${Math.round(col[0] * 0.22)},${Math.round(col[1] * 0.22)},${Math.round(col[2] * 0.22)},0.86)`
+        : "rgba(18,20,26,0.86)";
       ctx.lineWidth = radiusPx * 1.66;
       ctx.stroke();
+
+      // Reverse arrow on repeat sliders
+      if ((ob.sl || 1) > 1) {
+        const tail = ob.pts[ob.pts.length - 1];
+        const prev = ob.pts[ob.pts.length - 2];
+        const ang = Math.atan2(prev[1] - tail[1], prev[0] - tail[0]);
+        ctx.save();
+        ctx.translate(pfX + tail[0] * pfScale, pfY + tail[1] * pfScale);
+        ctx.rotate(ang);
+        ctx.strokeStyle = "rgba(255,255,255,0.88)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-radiusPx * 0.25, -radiusPx * 0.26);
+        ctx.lineTo(radiusPx * 0.26, 0);
+        ctx.lineTo(-radiusPx * 0.25, radiusPx * 0.26);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    // Hitcircle (real skin sprite if loaded, else crisp shaded osu! circle)
-    const drawSize = radiusPx * 2.15;
-    if (skinImages.hitcircle) {
-      ctx.drawImage(skinImages.hitcircle, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
-    } else {
-      ctx.beginPath();
-      ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.78)`;
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#FFFFFF";
-      ctx.stroke();
-    }
-    if (skinImages.hitcircleoverlay) {
-      ctx.drawImage(skinImages.hitcircleoverlay, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
+    // Hitcircle head (hidden once slider is underway past head)
+    const showHead = ob.k !== "s" || mapMs <= ob.t + 70;
+    if (showHead) {
+      const drawSize = radiusPx * 2.15;
+      if (skinImages.hitcircle) {
+        ctx.drawImage(skinImages.hitcircle, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.78)`;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.stroke();
+      }
+      if (skinImages.hitcircleoverlay) {
+        ctx.drawImage(skinImages.hitcircleoverlay, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
+      }
+
+      // Real Skin Combo Digits (default-0..9.png) when available!
+      const numStr = String(ob.n || 1);
+      const hasSkinDigits = [...numStr].every((d) => Boolean(skinImages[`d${d}`]));
+      if (hasSkinDigits) {
+        const dh = radiusPx * 0.92;
+        const widths = [...numStr].map((d) => {
+          const im = skinImages[`d${d}`];
+          return dh * (im.width / Math.max(1, im.height));
+        });
+        const overlap = (skinInfo.hitCircleOverlap || 0) * pfScale * 0.45;
+        const totW = widths.reduce((a, b) => a + b, 0) - overlap * (numStr.length - 1);
+        let dx = cx - totW / 2;
+        for (let k = 0; k < numStr.length; k++) {
+          const im = skinImages[`d${numStr[k]}`];
+          ctx.drawImage(im, dx, cy - dh / 2, widths[k], dh);
+          dx += widths[k] - overlap;
+        }
+      } else {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.font = `700 ${Math.round(radiusPx * 0.78)}px "Segoe UI", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(numStr, cx, cy + 1);
+      }
     }
 
-    // Combo number
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = `700 ${Math.round(radiusPx * 0.78)}px "Segoe UI", sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(ob.n || 1), cx, cy + 1);
+    // Moving Slider Ball + Follow Circle while slider is active!
+    if (ob.k === "s" && ob.pts && ob.pts.length > 1 && mapMs >= ob.t && mapMs <= ob.e) {
+      const u = (mapMs - ob.t) / Math.max(1, ob.e - ob.t);
+      const [bx, by] = evalSliderPos(ob.pts, ob.sl, u);
+      const sbx = pfX + bx * pfScale;
+      const sby = pfY + by * pfScale;
+      const fcSize = radiusPx * 3.8;
+      if (skinImages.sliderfollowcircle) {
+        ctx.drawImage(skinImages.sliderfollowcircle, sbx - fcSize / 2, sby - fcSize / 2, fcSize, fcSize);
+      } else {
+        ctx.beginPath();
+        ctx.arc(sbx, sby, radiusPx * 1.65, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255,255,255,0.45)";
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+      const bSize = radiusPx * 1.95;
+      if (skinImages.sliderb0) {
+        ctx.drawImage(skinImages.sliderb0, sbx - bSize / 2, sby - bSize / 2, bSize, bSize);
+      } else {
+        ctx.beginPath();
+        ctx.arc(sbx, sby, radiusPx * 0.88, 0, Math.PI * 2);
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+      }
+    }
 
     // Approach circle
     if (dt > 0 && dt <= preempt) {
       const apScale = 1 + (dt / preempt) * 2.2;
       const apR = radiusPx * apScale;
-      ctx.strokeStyle = o.useSkinColors ? `rgba(${col[0]},${col[1]},${col[2]},0.78)` : "rgba(255,255,255,0.72)";
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = o.useSkinColors ? `rgba(${col[0]},${col[1]},${col[2]},0.82)` : "rgba(255,255,255,0.75)";
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(cx, cy, apR, 0, Math.PI * 2);
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 3c. Rewind-style Hit Judgement Pops (100 / 50 / Miss) fading cleanly at hit coordinates
+  const hitsAll = simData.hitResults || [];
+  const curHitIdx = findHitIndex(hitsAll, mapMs);
+  for (let i = curHitIdx; i >= 0 && i > curHitIdx - 12; i--) {
+    const hr = hitsAll[i];
+    const age = mapMs - hr.t;
+    if (age > 420 || age < 0) break;
+    if (hr.res === 300) continue;
+    const ob = objs[i];
+    if (!ob) continue;
+    const jx = pfX + ob.x * pfScale;
+    const jy = pfY + ob.y * pfScale;
+    const a = Math.max(0, 1 - age / 420);
+    const sc = 0.85 + Math.min(1, age / 90) * 0.25;
+    ctx.save();
+    ctx.globalAlpha = a;
+    const spKey = hr.res === 100 ? "hit100" : hr.res === 50 ? "hit50" : "hit0";
+    const spImg = skinImages[spKey];
+    if (spImg) {
+      const jh = radiusPx * 1.1 * sc;
+      const jw = jh * (spImg.width / Math.max(1, spImg.height));
+      ctx.drawImage(spImg, jx - jw / 2, jy - jh / 2, jw, jh);
+    } else {
+      ctx.font = `700 ${Math.round(24 * S * sc)}px "Segoe UI", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = hr.res === 100 ? "#6EE888" : hr.res === 50 ? "#F5C451" : "#F26B64";
+      ctx.fillText(hr.res === 0 ? "✕" : String(hr.res), jx, jy);
     }
     ctx.restore();
   }
@@ -505,6 +714,7 @@ function drawPreviewFrame() {
   const n100 = cur ? cur.n100 : 0;
   const n50 = cur ? cur.n50 : 0;
   const nMiss = cur ? cur.nMiss : 0;
+  const nSb = cur ? (cur.sb || 0) : 0;
   const pp = cur ? cur.pp : 0;
   const fcPp = cur ? cur.fcPp : (meta.fcFullPP || 0);
   const grade = computeGrade(n300, n100, n50, nMiss);
@@ -516,6 +726,17 @@ function drawPreviewFrame() {
   }
 
   const progress = Math.max(0, Math.min(1, (mapMs - meta.mapStart) / Math.max(1, meta.mapEnd - meta.mapStart)));
+
+  // Smooth fade-out after mapEnd (matches OverlayRender.cs Results Screen fade!)
+  let hudFade = 1;
+  if (o.showResultsScreen && meta.mapEnd > 0 && mapMs > meta.mapEnd + 220) {
+    const u = Math.max(0, 1 - (mapMs - (meta.mapEnd + 220)) / 440);
+    hudFade = u * u * (3 - 2 * u);
+  }
+  if (hudFade <= 0.01) return;
+
+  ctx.save();
+  ctx.globalAlpha = hudFade;
 
   // Mods badge (top-right, ZERO Lazer icon!)
   if (o.showMods && meta.mods && meta.mods.length) {
@@ -540,14 +761,16 @@ function drawPreviewFrame() {
     }
   }
 
+  const hasBorder = Boolean(o.showPlayfieldBorder || hasSkinBorderDrawn);
   if (hudStyle === "cpol") {
     drawCpolHudCanvas(ctx, W, H, S, o, {
-      mapMs, clockRate, progress, curBpm, stars: meta.stars,
-      hp, score, acc, grade, combo, ur, n100, n50, nMiss, pp, fcPp, hitIdx,
+      mapMs, clockRate, progress, curBpm, stars: meta.stars, hasBorder,
+      hp, score, acc, grade, combo, ur, n100, n50, nMiss, nSb, pp, fcPp, hitIdx,
     });
   } else {
     drawClassicHudCanvas(ctx, W, H, S, o, { score, acc, combo, ur, n100, n50, nMiss, pp, fcPp });
   }
+  ctx.restore();
 }
 
 // Live smooth animation state for 60fps preview (matches MinimalGhostRenderer!)
@@ -650,10 +873,11 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     pvAnim.ur = smooth(pvAnim.ur, st.ur, 8);
     pvAnim.pp = smooth(pvAnim.pp, st.pp, 10);
     pvAnim.fcPp = smooth(pvAnim.fcPp, st.fcPp, 9);
-    if (st.combo > pvAnim.lastCombo) pvAnim.punch = 1;
+    // Combo punch ONLY on multiples of 100 (100x, 200x, 300x...)!
+    if (st.combo >= 100 && Math.floor(st.combo / 100) > Math.floor(pvAnim.lastCombo / 100)) pvAnim.punch = 1;
     else if (st.combo < pvAnim.lastCombo) pvAnim.punch = 0;
     pvAnim.lastCombo = st.combo;
-    pvAnim.punch *= Math.exp(-dtSec * 14);
+    pvAnim.punch *= Math.exp(-dtSec * 9.5);
   }
 
   const scoreStr = fmtScore(Math.round(pvAnim.score));
@@ -670,27 +894,41 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   pvAnim.rPp.update(ppStr, dtSec, st.pp >= pvAnim.pp ? 1 : -1);
   pvAnim.rFc.update(fcStr, dtSec, st.fcPp >= pvAnim.fcPp ? 1 : -1);
 
-  // 1. Minimal Ghost Top Edge Rail + Borderless Floating Telemetry
+  // 0. Clearly Visible Top HP & Progress Pill Rail
+  if (o.showHpBar) {
+    const padX = 24 * S, ry = 8 * S, rh = 6.5 * S, totW = W - padX * 2, halfW = totW / 2, midX = W / 2;
+    ctx.save();
+    rrect(ctx, padX, ry, totW, rh, rh / 2);
+    ctx.fillStyle = "rgba(8, 10, 14, 0.58)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.clip();
+
+    const hpCl = Math.max(0, Math.min(1, pvAnim.hp));
+    const hpGr = ctx.createLinearGradient(padX, 0, midX, 0);
+    hpGr.addColorStop(0, hpCl < 0.25 ? "rgba(224,72,68,0.68)" : "rgba(172,206,255,0.58)");
+    hpGr.addColorStop(1, hpCl < 0.25 ? "#F8706A" : "#F6FAFF");
+    ctx.fillStyle = hpGr;
+    ctx.fillRect(padX, ry, Math.max(3, halfW * hpCl), rh);
+
+    const prGr = ctx.createLinearGradient(midX, 0, padX + totW, 0);
+    prGr.addColorStop(0, "#F0F6FF");
+    prGr.addColorStop(1, "rgba(178,206,248,0.52)");
+    ctx.fillStyle = prGr;
+    const prW = Math.max(3, halfW * st.progress);
+    ctx.fillRect(padX + totW - prW, ry, prW, rh);
+
+    ctx.fillStyle = "rgba(255,255,255,0.68)";
+    ctx.fillRect(midX - 1 * S, ry, 2 * S, rh);
+    ctx.restore();
+  }
+
+  // 1. Minimal Ghost Top Telemetry (border-safe Y!)
   if (o.showTopBar) {
-    if (o.showHpBar) {
-      const rh = 3.5 * S;
-      ctx.fillStyle = "rgba(255,255,255,0.11)";
-      ctx.fillRect(0, 0, W, rh);
-      const hpGr = ctx.createLinearGradient(0, 0, W / 2, 0);
-      hpGr.addColorStop(0, "rgba(232,238,248,0.25)");
-      hpGr.addColorStop(1, "#F0F4FA");
-      ctx.fillStyle = hpGr;
-      ctx.fillRect(0, 0, (W / 2) * pvAnim.hp, rh);
-
-      const prGr = ctx.createLinearGradient(W / 2, 0, W, 0);
-      prGr.addColorStop(0, "#F0F4FA");
-      prGr.addColorStop(1, "rgba(232,238,248,0.25)");
-      ctx.fillStyle = prGr;
-      const prW = (W / 2) * st.progress;
-      ctx.fillRect(W - prW, 0, prW, rh);
-    }
-
-    const cx = W / 2, leftEdge = cx - 410 * S, rightEdge = cx + 410 * S, cy = 28 * S;
+    const cx = W / 2, leftEdge = cx - 410 * S, rightEdge = cx + 410 * S;
+    const cy = st.hasBorder ? 62 * S : 34 * S;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.75)";
     ctx.shadowBlur = 4;
@@ -702,15 +940,15 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.textAlign = "left";
     ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge, cy);
 
-    ctx.fillStyle = "rgba(232,238,248,0.84)";
+    ctx.fillStyle = "rgba(232,238,248,0.86)";
     ctx.font = `400 ${Math.round(19.5 * S)}px ${fontFam}`;
-    ctx.fillText(`${Math.round(st.curBpm)} bpm`, leftEdge + 98 * S, cy);
+    ctx.fillText(`${Math.round(st.curBpm)} bpm`, leftEdge + 100 * S, cy);
 
     if (o.showScore) {
       ctx.fillStyle = gradeColor(st.grade);
       ctx.font = `700 ${Math.round(24 * S)}px ${fontFam}`;
       ctx.textAlign = "center";
-      ctx.fillText(st.grade, rightEdge - 15 * S, cy);
+      ctx.fillText(st.grade, rightEdge - 14 * S, cy);
 
       const accR = rightEdge - 42 * S;
       pvAnim.rAcc.draw(ctx, accStr, `400 ${Math.round(20 * S)}px ${fontFam}`, 20 * S, accR, cy, 1, "rgba(236,242,250,0.92)");
@@ -722,8 +960,9 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   }
 
   // 2. Borderless Minimal Ghost Strain Graph (aim / speed / reading)
-  if (o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1) {
-    const px = 24 * S, py = 84 * S, pw = 264 * S, ph = 96 * S;
+  const strainDrawn = Boolean(o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1);
+  if (strainDrawn) {
+    const px = 24 * S, py = 86 * S, pw = 260 * S, ph = 92 * S;
     const n = simData.aimStrains.length;
     const step = pw / (n - 1);
     const usableH = ph - 5 * S;
@@ -773,7 +1012,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
 
     const ly = py + ph + 14 * S;
     const legend = [[26, "#6ACE70", "aim"], [96, "#ECF0F6", "speed"], [180, "#E8524A", "reading"]];
-    ctx.font = `400 ${Math.round(12.5 * S)}px ${fontFam}`;
+    ctx.font = `400 ${Math.round(13 * S)}px ${fontFam}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (const [lx, col, txt] of legend) {
@@ -785,12 +1024,44 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     }
   }
 
-  // 3. Silky Right Key Tap Visualizer + Live BPM
+  // 2b. Dedicated Hit Counter Row (100 / 50 / MISS / SB) — separate from UR!
+  if (o.showHitCounter) {
+    const sx = 26 * S;
+    const by = strainDrawn ? (86 + 92 + 44) * S : 96 * S;
+    const colW = 64 * S;
+    const cols = [
+      ["100", st.n100, "#6EE888"],
+      ["50", st.n50, "#F5C451"],
+      ["MISS", st.nMiss, "#F26B64"],
+      ["SB", st.nSb || 0, "#D68CFF"],
+    ];
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.72)";
+    ctx.shadowBlur = 3;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    cols.forEach(([lbl, val, col], idx) => {
+      const cx0 = sx + colW * idx;
+      ctx.globalAlpha = val > 0 ? 0.96 : 0.52;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(cx0 + 2.8 * S, by + 4.5 * S, 2.8 * S, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = `700 ${Math.round(11.5 * S)}px ${fontFam}`;
+      ctx.fillText(lbl, cx0 + 9 * S, by + 4.5 * S);
+      ctx.fillStyle = "#F8FAFF";
+      ctx.font = `700 ${Math.round(20 * S)}px ${fontFam}`;
+      ctx.fillText(String(val), cx0, by + 24 * S);
+    });
+    ctx.restore();
+  }
+
+  // 3. Snappy Right Key Tap Visualizer + Live BPM
   if (o.showKeyOverlay) {
-    const laneW = 252 * S, laneH = 38 * S, gap = 10 * S;
+    const laneW = 248 * S, laneH = 38 * S, gap = 10 * S;
     const rightEdge = W - 78 * S, laneX = rightEdge - laneW;
     const topY = H * 0.45;
-    const winMs = 1350 * st.clockRate;
+    const winMs = 1050 * st.clockRate;
 
     const drawLane = (evs, ly, lbl) => {
       const kb = computeKeyBpm(evs, st.mapMs, st.clockRate);
@@ -802,15 +1073,15 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         const cs = Math.max(minVis, ev.s);
         const xR = laneX + laneW - ((st.mapMs - ce) / winMs) * laneW;
         let xL = laneX + laneW - ((st.mapMs - cs) / winMs) * laneW;
-        let bw = Math.max(14 * S, xR - xL);
+        let bw = Math.max(11 * S, xR - xL);
         xL = xR - bw;
         if (xL < laneX) { bw -= (laneX - xL); xL = laneX; }
         if (bw < 3) continue;
         const norm = Math.max(0, Math.min(1, (xR - laneX) / laneW));
         const tf = norm < 0.55 ? norm / 0.55 : 1;
-        const a = tf * tf * (3 - 2 * tf) * 0.70;
-        rrect(ctx, xL, ly + 3 * S, bw, laneH - 6 * S, 7 * S);
-        ctx.fillStyle = `rgba(202,212,228,${a.toFixed(2)})`;
+        const a = tf * tf * (3 - 2 * tf) * 0.72;
+        rrect(ctx, xL, ly + 3 * S, bw, laneH - 6 * S, 6 * S);
+        ctx.fillStyle = `rgba(206,216,232,${a.toFixed(2)})`;
         ctx.fill();
       }
 
@@ -844,9 +1115,10 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     drawLane(simData.k2Events || [], topY + laneH + gap, "k2");
   }
 
-  // 4. Minimal Ghost Bottom Bar (Floating Rolling Combo + Transparent Hit Error Bar + Dynamic Live PP / FC PP)
+  // 4. Minimal Ghost Bottom Bar (Border-safe Combo + Clean UR-only + Transparent Hit Error Bar + Dynamic Live PP / FC PP)
   const cx = W / 2;
-  const baseY = H - 34 * S;
+  const lift = st.hasBorder ? 26 * S : 0;
+  const baseY = H - 36 * S - lift;
 
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.8)";
@@ -854,7 +1126,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   ctx.shadowOffsetY = 1.2;
 
   if (o.showCombo) {
-    const cSz = 30 * S * (1 + pvAnim.punch * 0.09);
+    const cSz = 30 * S * (1 + pvAnim.punch * 0.14);
     pvAnim.rCombo.draw(ctx, comboStr, `700 ${Math.round(cSz)}px ${fontFam}`, cSz, cx - 188 * S, baseY, 1, "#FAFCFF");
   }
 
@@ -863,7 +1135,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     if (o.showPP && o.showFcPP) {
       pvAnim.rPp.draw(ctx, ppStr, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
       const ppW = pvAnim.rPp.measure(ppStr, 28 * S);
-      pvAnim.rFc.draw(ctx, fcStr, `400 ${Math.round(18.5 * S)}px ${fontFam}`, 18.5 * S, px + ppW + 7 * S, baseY + 3 * S, -1, "rgba(210,218,232,0.74)");
+      pvAnim.rFc.draw(ctx, fcStr, `400 ${Math.round(18.5 * S)}px ${fontFam}`, 18.5 * S, px + ppW + 7 * S, baseY + 3 * S, -1, "rgba(212,220,234,0.77)");
     } else if (o.showPP) {
       pvAnim.rPp.draw(ctx, `${ppStr}pp`, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
     } else {
@@ -871,40 +1143,20 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     }
   }
 
-  if (o.showUR || o.showHitCounter) {
-    const topY = H - 70 * S;
-    const hasCounts = o.showHitCounter && (st.n100 > 0 || st.n50 > 0 || st.nMiss > 0);
-    const cntItems = (st.n100 > 0 ? 1 : 0) + (st.n50 > 0 ? 1 : 0) + (st.nMiss > 0 ? 1 : 0);
-    const totalW = (o.showUR ? 56 * S : 0) + (hasCounts ? cntItems * 46 * S : 0);
-    let curX = cx - totalW / 2;
+  // Clean UR ALONE above the Hit Error Bar!
+  if (o.showUR) {
+    const urTop = H - 72 * S - lift;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-
-    if (o.showUR) {
-      ctx.fillStyle = "rgba(208,218,232,0.76)";
-      ctx.font = `700 ${Math.round(11 * S)}px ${fontFam}`;
-      ctx.fillText("UR", curX + 28 * S, topY + 6 * S);
-      pvAnim.rUr.draw(ctx, urStr, `700 ${Math.round(19 * S)}px ${fontFam}`, 19 * S, curX + 28 * S, topY + 23 * S, 0, "#FAFCFF");
-      curX += 56 * S;
-    }
-    if (hasCounts) {
-      const drawBadge = (lbl, val, col) => {
-        ctx.fillStyle = col;
-        ctx.font = `700 ${Math.round(11 * S)}px ${fontFam}`;
-        ctx.fillText(lbl, curX + 23 * S, topY + 6 * S);
-        ctx.font = `700 ${Math.round(18.5 * S)}px ${fontFam}`;
-        ctx.fillText(String(val), curX + 23 * S, topY + 23 * S);
-        curX += 46 * S;
-      };
-      if (st.n100 > 0) drawBadge("OK", st.n100, "#6EE888");
-      if (st.n50 > 0) drawBadge("MEH", st.n50, "#F5C451");
-      if (st.nMiss > 0) drawBadge("MISS", st.nMiss, "#F26B64");
-    }
+    ctx.fillStyle = "rgba(208,218,232,0.78)";
+    ctx.font = `700 ${Math.round(11.5 * S)}px ${fontFam}`;
+    ctx.fillText("UR", cx, urTop + 5 * S);
+    pvAnim.rUr.draw(ctx, urStr, `700 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, cx, urTop + 23 * S, 0, "#FAFCFF");
   }
   ctx.restore();
 
   if (o.showHitError) {
-    const barW = 300 * S, barH = 5.5 * S, bx = cx - barW / 2, by = H - 32 * S;
+    const barW = 300 * S, barH = 5.5 * S, bx = cx - barW / 2, by = H - 34 * S - lift;
     const w50 = Math.max(40, simData.meta.w50 || 120);
     const w100 = Math.max(20, simData.meta.w100 || 80);
     const w300 = Math.max(10, simData.meta.w300 || 35);
@@ -1017,6 +1269,7 @@ function bindPreviewInteractions() {
     const onChange = () => {
       $("pvEngineImg").hidden = true;
       updateStaticIndicators();
+      syncAudioParams();
       if (el.id === "optSkin" || el.id === "optFallbackSkin") {
         loadSkinSprites();
       } else {
@@ -1039,13 +1292,42 @@ function bindPreviewInteractions() {
     });
   });
 
-  // Play/Pause & Scrub slider
+  // Rewind-style transport: Play/Pause, -5s/+5s, Speed, Audio Mute, Scrub & Hotkeys!
   $("btnPvPlay").addEventListener("click", togglePreviewPlayback);
+  $("btnPvBack5").addEventListener("click", () => seekPreviewTo(pvCurMapMs - 5000));
+  $("btnPvFwd5").addEventListener("click", () => seekPreviewTo(pvCurMapMs + 5000));
+  $("btnPvMute").addEventListener("click", () => {
+    pvMuted = !pvMuted;
+    $("icoVolOn").hidden = pvMuted;
+    $("icoVolOff").hidden = !pvMuted;
+    syncAudioParams();
+  });
+  $("pvSpeedPill").querySelectorAll("button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      pvSpeed = Number(btn.dataset.spd) || 1.0;
+      $("pvSpeedPill").querySelectorAll("button").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      syncAudioParams();
+    });
+  });
   $("pvScrub").addEventListener("input", () => {
     $("pvEngineImg").hidden = true;
-    pvCurMapMs = Number($("pvScrub").value) * 1000;
-    $("pvCurTime").textContent = fmtClock(pvCurMapMs);
-    drawPreviewFrame();
+    seekPreviewTo(Number($("pvScrub").value) * 1000);
+  });
+  window.addEventListener("keydown", (e) => {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.code === "Space" && simData) {
+      e.preventDefault();
+      togglePreviewPlayback();
+    } else if (e.code === "ArrowLeft" && simData) {
+      e.preventDefault();
+      seekPreviewTo(pvCurMapMs - 5000);
+    } else if (e.code === "ArrowRight" && simData) {
+      e.preventDefault();
+      seekPreviewTo(pvCurMapMs + 5000);
+    }
   });
 
   // Optional on-demand engine snapshot
@@ -1188,8 +1470,8 @@ function collectOptions() {
     showCombo: $("optShowCombo").checked,
     showHpBar: $("optShowHpBar").checked,
     showMods: $("optShowMods").checked,
+    showSkinBorder: $("optShowSkinBorder").checked,
     showPlayfieldBorder: $("optShowBoundaries").checked,
-    showScoreboard: $("optShowScoreboard").checked,
     classicScore: $("optClassicScore").checked,
 
     volumeGlobal: Number($("optVolGlobal").value),
@@ -1257,8 +1539,8 @@ function applyPreset(p) {
   setChk("optShowCombo", p.showCombo);
   setChk("optShowHpBar", p.showHpBar);
   setChk("optShowMods", p.showMods);
+  setChk("optShowSkinBorder", p.showSkinBorder);
   setChk("optShowBoundaries", p.showPlayfieldBorder);
-  setChk("optShowScoreboard", p.showScoreboard);
   setChk("optClassicScore", p.classicScore);
 
   setVal("optVolGlobal", p.volumeGlobal);

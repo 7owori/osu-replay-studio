@@ -23,6 +23,10 @@ const MIME = {
   ".ico": "image/x-icon",
   ".ttf": "font/ttf",
   ".woff2": "font/woff2",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".flac": "audio/flac",
 };
 
 function readJsonBody(req) {
@@ -330,7 +334,7 @@ function startServer(config = {}) {
         if (!rp || !fs.existsSync(rp)) return sendJson(res, 404, { error: "Replay not found" });
         const sim = getReplaySimulation(rp, paths.danserDir, paths.osuSongsDir);
         return sendJson(res, 200, {
-          meta: { ...sim.meta, bgPath: undefined },
+          meta: { ...sim.meta, bgPath: undefined, audioPath: undefined },
           bpmPoints: sim.bpmPoints,
           aimStrains: sim.aimStrains,
           speedStrains: sim.speedStrains,
@@ -341,6 +345,45 @@ function startServer(config = {}) {
           hitObjects: sim.hitObjects,
           previewCursor: sim.previewCursor,
         });
+      }
+
+      // Serve exact beatmap audio with HTTP Range support for Rewind-style preview!
+      if (req.method === "GET" && pathname === "/api/replay-audio") {
+        const rp = parsed.searchParams.get("path") || "";
+        if (!rp || !fs.existsSync(rp)) { res.writeHead(404); res.end(); return; }
+        const sim = getReplaySimulation(rp, paths.danserDir, paths.osuSongsDir);
+        const audioPath = sim.meta.audioPath;
+        if (!audioPath || !fs.existsSync(audioPath)) { res.writeHead(404); res.end(); return; }
+        const stat = fs.statSync(audioPath);
+        const total = stat.size;
+        const ext = path.extname(audioPath).toLowerCase();
+        const ct = MIME[ext] || "audio/mpeg";
+        const range = req.headers.range;
+        if (range) {
+          const m = range.match(/bytes=(\d+)-(\d*)/);
+          if (m) {
+            const start = parseInt(m[1], 10);
+            const end = m[2] ? Math.min(total - 1, parseInt(m[2], 10)) : total - 1;
+            const chunkSize = Math.max(0, end - start + 1);
+            res.writeHead(206, {
+              "Content-Range": `bytes ${start}-${end}/${total}`,
+              "Accept-Ranges": "bytes",
+              "Content-Length": chunkSize,
+              "Content-Type": ct,
+              "Cache-Control": "max-age=3600",
+            });
+            fs.createReadStream(audioPath, { start, end }).pipe(res);
+            return;
+          }
+        }
+        res.writeHead(200, {
+          "Content-Type": ct,
+          "Content-Length": total,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "max-age=3600",
+        });
+        fs.createReadStream(audioPath).pipe(res);
+        return;
       }
 
       // Serve exact beatmap background for instant preview
@@ -356,14 +399,17 @@ function startServer(config = {}) {
         return;
       }
 
-      // Real skin metadata & sprite endpoints for instant real-skin canvas preview
+      // Real skin metadata & sprite endpoints for Rewind-style real-skin canvas preview
       if (req.method === "GET" && pathname === "/api/skin-info") {
         const skin = parsed.searchParams.get("skin") || "default";
         const fb = parsed.searchParams.get("fallback") || paths.defaultFallbackSkin || "default";
         const skinDir = path.join(paths.osuSkinsDir, skin);
         const fbDir = path.join(paths.osuSkinsDir, fb);
         const ini = parseSkinIni(skinDir);
-        const wanted = ["hitcircle", "hitcircleoverlay", "approachcircle", "cursor", "cursortrail", "scorebar-bg"];
+        const wanted = [
+          "hitcircle", "hitcircleoverlay", "approachcircle", "cursor", "cursortrail",
+          "sliderb0", "sliderfollowcircle", "hit100", "hit50", "hit0",
+        ];
         const sprites = {};
         for (const name of wanted) {
           const p = findSkinSprite(skinDir, fbDir, name);
@@ -371,16 +417,32 @@ function startServer(config = {}) {
             sprites[name] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&fallback=${encodeURIComponent(fb)}&name=${encodeURIComponent(name)}`;
           }
         }
-        return sendJson(res, 200, { ...ini, sprites });
+        // Load combo digits (default-0..9 or custom HitCirclePrefix)
+        const prefix = (ini.hitCirclePrefix || "default").replace(/\\/g, "/");
+        for (let d = 0; d <= 9; d++) {
+          const base = `${prefix}-${d}`;
+          const p = findSkinSprite(skinDir, fbDir, base) || findSkinSprite(skinDir, fbDir, `default-${d}`);
+          if (p) {
+            const actualName = path.basename(p).replace(/@2x\.png$|\.png$/i, "");
+            sprites[`d${d}`] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&fallback=${encodeURIComponent(fb)}&name=${encodeURIComponent(actualName)}`;
+          }
+        }
+        // Check scorebar-bg STRICTLY on selected skin (so skin border only shows if selected skin has one!)
+        const hasSkinBorder = Boolean(skin !== "default" && findSkinSprite(skinDir, null, "scorebar-bg"));
+        if (hasSkinBorder) {
+          sprites["scorebar-bg"] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&fallback=&name=scorebar-bg&strict=1`;
+        }
+        return sendJson(res, 200, { ...ini, hasSkinBorder, sprites });
       }
 
       if (req.method === "GET" && pathname === "/api/skin-sprite") {
         const skin = parsed.searchParams.get("skin") || "default";
         const fb = parsed.searchParams.get("fallback") || paths.defaultFallbackSkin || "default";
-        const name = (parsed.searchParams.get("name") || "").replace(/[^a-zA-Z0-9_-]/g, "");
+        const strict = parsed.searchParams.get("strict") === "1";
+        const name = (parsed.searchParams.get("name") || "").replace(/[^a-zA-Z0-9_/-]/g, "").replace(/\.\./g, "");
         if (!name) { res.writeHead(400); res.end(); return; }
         const skinDir = path.join(paths.osuSkinsDir, skin);
-        const fbDir = path.join(paths.osuSkinsDir, fb);
+        const fbDir = strict ? null : path.join(paths.osuSkinsDir, fb);
         const p = findSkinSprite(skinDir, fbDir, name);
         if (!p || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
         res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "max-age=600" });
