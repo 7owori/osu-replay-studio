@@ -11,6 +11,8 @@ let hudStyle = "cpol";
 
 // Live Instant 60 FPS Rewind-style Preview State + Independent Volume + Real Skin Hitsounds!
 let simData = null;
+let osuOnlineData = null;
+const osuAvatarCache = new Map();
 let bgImage = null;
 let skinInfo = {
   colors: [[255, 192, 0], [0, 202, 0], [18, 124, 255], [242, 24, 57]],
@@ -145,7 +147,7 @@ const ZONES_CPOL = {
   hpBar:      { left: "0.8%", top: "1.4%", width: "14.8%",height: "2.4%", label: "Полоса HP (ч/б в углу)" },
   strain:     { left: "0.8%", top: "4.0%", width: "14.8%",height: "11.5%",label: "График (aim / speed / reading)" },
   hitCounter: { left: "0.8%", top: "16.5%",width: "14.5%",height: "5.2%", label: "Счётчик 100 / 50 / Miss / SB" },
-  records:    { left: "0.8%", top: "24%",  width: "13.2%",height: "22%",  label: "Локальные рекорды карты" },
+  records:    { left: "0.4%", top: "24%",  width: "21%",  height: "39%",  label: "Лидерборд (онлайн + локальные)" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
   keys:       { left: "81%",  top: "43.5%",width: "18%",  height: "11%",  label: "Клавиши K1/K2 + BPM" },
   combo:      { left: "34%",  top: "93.5%",width: "7%",   height: "5.5%", label: "Комбо (прыжок на 100x)" },
@@ -351,8 +353,8 @@ async function loadReplayPreviewData(replay) {
     drawPreviewFrame();
 
     // Background exact 2026-07-06 osu.ppy.sh Stars & PP calibration (cached after first probe!)
+    const targetPath = replay.filePath;
     if (!data.meta?.exactCalibrated) {
-      const targetPath = replay.filePath;
       fetch(`/api/replay-exact-pp?path=${encodeURIComponent(targetPath)}`)
         .then((r) => r.json())
         .then((exact) => {
@@ -370,6 +372,30 @@ async function loadReplayPreviewData(replay) {
         })
         .catch(() => {});
     }
+
+    // Background public osu.ppy.sh profile, beatmap & online Top-50 leaderboard fetch!
+    osuOnlineData = null;
+    fetch(`/api/osu-online?path=${encodeURIComponent(targetPath)}`)
+      .then((r) => r.json())
+      .then(async (online) => {
+        if (!online || !selectedReplay || selectedReplay.filePath !== targetPath) return;
+        osuOnlineData = online;
+        const urls = [];
+        if (online.player?.avatarUrl) urls.push(online.player.avatarUrl);
+        for (const s of (online.onlineScores || []).slice(0, 50)) {
+          if (s.avatarUrl) urls.push(s.avatarUrl);
+        }
+        await Promise.all(
+          urls.map(async (u) => {
+            if (!osuAvatarCache.has(u)) {
+              const im = await loadImg(u);
+              if (im) osuAvatarCache.set(u, im);
+            }
+          })
+        );
+        if (selectedReplay && selectedReplay.filePath === targetPath) drawPreviewFrame();
+      })
+      .catch(() => {});
   } catch {
     $("pvDot").classList.remove("busy");
     $("pvPlaceholderText").textContent = "Не удалось прочитать реплей";
@@ -956,36 +982,156 @@ function drawPreviewFrame() {
   ctx.restore();
 }
 
-// Live smooth animation state for 60fps preview (crisp tabular counting, zero vertical ghosting!)
-let pvAnim = null;
-function resetPvAnim() { pvAnim = null; }
-
-function tabAdvance(ch, px) {
-  if (ch === " " || ch === "." || ch === ",") return px * 0.28;
-  if (ch === "/") return px * 0.44;
-  if (ch === "%") return px * 0.82;
-  if (ch === "x") return px * 0.52;
-  if (ch === "p") return px * 0.56;
-  return px * 0.58;
-}
-function measureTabular(text, px) {
-  let w = 0;
-  for (let i = 0; i < text.length; i++) w += tabAdvance(text[i], px);
-  return w;
-}
-function drawTabular(ctx, text, font, px, anchorX, cy, align, col) {
-  const totalW = measureTabular(text, px);
-  let x = align < 0 ? anchorX : (align > 0 ? anchorX - totalW : anchorX - totalW / 2);
-  ctx.font = font;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = col;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const adv = tabAdvance(ch, px);
-    if (ch !== " ") ctx.fillText(ch, x + adv / 2, cy);
-    x += adv;
+// Authentic cpol / odometer.js Per-Digit Vertical Rolling Drum for 60fps preview!
+class OdometerCounter {
+  constructor(decimals = 0, spaceGroups = false, rollDurSec = 0.20) {
+    this.decimals = decimals;
+    this.spaceGroups = spaceGroups;
+    this.rollDurSec = rollDurSec;
+    this.slots = new Map();
+    this.lastScaled = null;
+    this.placeCount = decimals + 1;
   }
+  easeOut(t) {
+    const u = 1 - Math.max(0, Math.min(1, t));
+    return 1 - u * u * u;
+  }
+  update(val, dtSec, snap = false) {
+    const mult = Math.pow(10, this.decimals);
+    const scaled = Math.max(0, Math.round((val || 0) * mult));
+    const minPlaces = this.decimals + 1;
+    const digits = [];
+    let tmp = scaled;
+    do { digits.push(tmp % 10); tmp = Math.floor(tmp / 10); } while (tmp > 0 || digits.length < minPlaces);
+    this.placeCount = digits.length;
+    const first = this.lastScaled === null || snap;
+    const dir = !first && scaled < this.lastScaled ? -1 : 1;
+    this.lastScaled = scaled;
+    for (let p = 0; p < digits.length; p++) {
+      const nextD = digits[p];
+      let sl = this.slots.get(p);
+      if (!sl || first) {
+        this.slots.set(p, { ribbon: [nextD], prog: 1, dir: 1, dur: this.rollDurSec });
+      } else {
+        const curT = sl.ribbon[sl.ribbon.length - 1];
+        if (curT !== nextD) {
+          const visIdx = sl.prog >= 1 ? sl.ribbon.length - 1 : Math.round(this.easeOut(sl.prog) * (sl.ribbon.length - 1));
+          const startD = sl.ribbon[Math.max(0, Math.min(sl.ribbon.length - 1, visIdx))];
+          if (startD === nextD) {
+            sl.ribbon = [nextD]; sl.prog = 1;
+          } else {
+            const steps = dir > 0 ? (nextD - startD + 10) % 10 : (startD - nextD + 10) % 10;
+            if (steps <= 3) {
+              const r = [];
+              for (let i = 0; i <= Math.max(1, steps); i++) r.push((startD + dir * i + 100) % 10);
+              sl.ribbon = r;
+            } else {
+              sl.ribbon = [startD, (startD + dir * Math.floor(steps / 3) + 100) % 10, (startD + dir * Math.floor((steps * 2) / 3) + 100) % 10, nextD];
+            }
+            sl.dir = dir; sl.prog = 0; sl.dur = this.rollDurSec;
+          }
+        }
+      }
+    }
+    if (!first) {
+      for (const sl of this.slots.values()) {
+        if (sl.prog < 1) sl.prog = Math.min(1, sl.prog + dtSec / Math.max(0.05, sl.dur));
+      }
+    }
+  }
+  draw(ctx, font, px, anchorX, cy, align, col, prefix = "", suffix = "") {
+    ctx.save();
+    ctx.font = font;
+    ctx.textBaseline = "middle";
+    const digitW = ctx.measureText("8").width + px * 0.06;
+    const preW = prefix ? ctx.measureText(prefix).width + px * 0.14 : 0;
+    const sufW = suffix ? ctx.measureText(suffix).width + px * 0.06 : 0;
+    let totalW = preW + sufW;
+    for (let p = this.placeCount - 1; p >= 0; p--) {
+      totalW += digitW;
+      if (this.decimals > 0 && p === this.decimals) totalW += px * 0.28;
+      else if (this.spaceGroups && p > this.decimals && (p - this.decimals) % 3 === 0) totalW += px * 0.28;
+    }
+    let x = align < 0 ? anchorX : (align > 0 ? anchorX - totalW : anchorX - totalW / 2);
+    ctx.fillStyle = col;
+    if (prefix) {
+      ctx.textAlign = "left";
+      ctx.fillText(prefix, x, cy);
+      x += preW;
+    }
+    const clipH = px * 0.96, stepH = px * 1.10;
+    ctx.textAlign = "center";
+    for (let p = this.placeCount - 1; p >= 0; p--) {
+      const sl = this.slots.get(p) || { ribbon: [0], prog: 1, dir: 1 };
+      const cx = x + digitW / 2;
+      if (sl.prog >= 0.999 || sl.ribbon.length <= 1) {
+        ctx.fillText(String(sl.ribbon[sl.ribbon.length - 1]), cx, cy);
+      } else {
+        const fIdx = this.easeOut(sl.prog) * (sl.ribbon.length - 1);
+        const i0 = Math.max(0, Math.min(sl.ribbon.length - 1, Math.floor(fIdx)));
+        const i1 = Math.min(sl.ribbon.length - 1, i0 + 1);
+        const frac = fIdx - i0;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x - px * 0.2, cy - clipH / 2, digitW + px * 0.4, clipH);
+        ctx.clip();
+        const prevA = ctx.globalAlpha;
+        ctx.globalAlpha = prevA * (1 - frac * 0.35);
+        ctx.fillText(String(sl.ribbon[i0]), cx, cy - sl.dir * frac * stepH);
+        if (i1 !== i0) {
+          ctx.globalAlpha = prevA * (0.65 + frac * 0.35);
+          ctx.fillText(String(sl.ribbon[i1]), cx, cy + sl.dir * (1 - frac) * stepH);
+        }
+        ctx.restore();
+      }
+      x += digitW;
+      if (this.decimals > 0 && p === this.decimals) {
+        ctx.fillText(".", x + px * 0.14, cy);
+        x += px * 0.28;
+      } else if (this.spaceGroups && p > this.decimals && (p - this.decimals) % 3 === 0) {
+        x += px * 0.28;
+      }
+    }
+    if (suffix) {
+      ctx.textAlign = "left";
+      ctx.fillText(suffix, x + px * 0.06, cy);
+    }
+    ctx.restore();
+    return totalW;
+  }
+}
+
+function fmtCompactScore(sc) {
+  if (sc >= 1000000) return (sc / 1000000).toFixed(1) + "M";
+  if (sc >= 10000) return (sc / 1000).toFixed(1) + "K";
+  return fmtScore(sc);
+}
+
+function modBadgeColor(m) {
+  const u = String(m || "").toUpperCase();
+  if (u === "HD") return [214, 174, 72];
+  if (u === "HR") return [214, 92, 98];
+  if (u === "DT") return [114, 128, 224];
+  if (u === "NC") return [162, 108, 232];
+  if (u === "EZ") return [96, 196, 120];
+  if (u === "HT" || u === "NF") return [92, 168, 216];
+  return [138, 146, 164];
+}
+
+let pvAnim = null;
+let pvOdo = null;
+let pvLbAnim = new Map();
+function resetPvAnim() {
+  pvAnim = null;
+  pvOdo = {
+    score: new OdometerCounter(0, true, 0.16),
+    acc:   new OdometerCounter(2, false, 0.19),
+    combo: new OdometerCounter(0, false, 0.14),
+    ur:    new OdometerCounter(0, false, 0.22),
+    pp:    new OdometerCounter(0, false, 0.21),
+    fcPp:  new OdometerCounter(0, false, 0.21),
+  };
+  pvLbAnim = new Map();
 }
 
 function drawCpolHudCanvas(ctx, W, H, S, o, st) {
@@ -997,32 +1143,29 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     return c + (t - c) * a;
   };
   const hasChoke = st.nMiss > 0 || (st.nSb || 0) > 0;
-  if (!pvAnim || !pvPlaying) {
+  const snap = !pvAnim || !pvPlaying;
+  if (!pvOdo) resetPvAnim();
+  if (snap) {
     pvAnim = {
-      hp: st.hp, score: st.score, acc: st.acc, ur: st.ur, pp: st.pp, fcPp: st.fcPp, mean: 0,
+      hp: st.hp, score: st.score, pp: st.pp, mean: 0,
       fcAlpha: hasChoke ? 1 : 0, lastCombo: st.combo, punch: 0,
     };
   } else {
-    // cpol CountUp-style silky easing
     pvAnim.hp = smooth(pvAnim.hp, st.hp, 8.5);
-    pvAnim.score = smooth(pvAnim.score, st.score, 7.5);
-    pvAnim.acc = smooth(pvAnim.acc, st.acc, 8.5);
-    pvAnim.ur = smooth(pvAnim.ur, st.ur, 7.5);
-    pvAnim.pp = smooth(pvAnim.pp, st.pp, 7.0);
-    pvAnim.fcPp = smooth(pvAnim.fcPp, st.fcPp, 7.0);
+    pvAnim.score = smooth(pvAnim.score, st.score, 8.5);
+    pvAnim.pp = smooth(pvAnim.pp, st.pp, 8.5);
     pvAnim.fcAlpha = smooth(pvAnim.fcAlpha, hasChoke ? 1 : 0, 7.5);
     if (st.combo >= 100 && Math.floor(st.combo / 100) > Math.floor(pvAnim.lastCombo / 100)) pvAnim.punch = 1;
     else if (st.combo < pvAnim.lastCombo) pvAnim.punch = 0;
     pvAnim.lastCombo = st.combo;
     pvAnim.punch *= Math.exp(-dtSec * 9.5);
   }
-
-  const scoreStr = fmtScore(Math.round(pvAnim.score));
-  const accStr = `${pvAnim.acc.toFixed(2)}%`;
-  const comboStr = `${st.combo}x`;
-  const urStr = String(Math.round(pvAnim.ur));
-  const ppStr = String(Math.round(pvAnim.pp));
-  const fcStr = `/ ${Math.round(pvAnim.fcPp)}pp`;
+  pvOdo.score.update(st.score, dtSec, snap);
+  pvOdo.acc.update(st.acc, dtSec, snap);
+  pvOdo.combo.update(st.combo, dtSec, snap);
+  pvOdo.ur.update(Math.round(st.ur), dtSec, snap);
+  pvOdo.pp.update(st.pp, dtSec, snap);
+  pvOdo.fcPp.update(st.fcPp, dtSec, snap);
 
   // 0. Monochrome (ЧБ) HP Bar in Top-Left Corner (right above strain graph!)
   if (o.showHpBar) {
@@ -1077,15 +1220,8 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       ctx.fillText(st.grade, rightEdge - 14 * S, topCy);
 
       const accR = rightEdge - 44 * S;
-      ctx.font = `500 ${Math.round(19.5 * S)}px ${fontFam}`;
-      ctx.textAlign = "right";
-      ctx.fillStyle = "rgba(236,242,250,0.92)";
-      ctx.fillText(accStr, accR, topCy);
-      const accW = Math.max(ctx.measureText(accStr).width, 74 * S);
-
-      ctx.font = `700 ${Math.round(23 * S)}px ${fontFam}`;
-      ctx.fillStyle = "#FAFCFF";
-      ctx.fillText(scoreStr, accR - accW - 24 * S, topCy);
+      const accW = pvOdo.acc.draw(ctx, `500 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, accR, topCy, 1, "rgba(236,242,250,0.92)", "", "%");
+      pvOdo.score.draw(ctx, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, accR - Math.max(accW, 82 * S) - 24 * S, topCy, 1, "#FAFCFF");
     }
     ctx.restore();
   }
@@ -1188,47 +1324,186 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.restore();
   }
 
-  // 2c. Live Minimal Monochrome Local Records Board
-  if (o.showRecords && simData.localRecords && simData.localRecords.length) {
-    const rows = [
-      ...simData.localRecords,
-      { player: simData.meta?.player || "You", score: Math.round(pvAnim.score), maxCombo: st.combo, acc: st.acc, isCurrent: true },
-    ].sort((a, b) => b.score - a.score).slice(0, 5);
+  // 2c. cpol-Style Animated Live Climbing Leaderboard (Online Top-50 + Local fallback!)
+  if (o.showRecords) {
+    const useLazerScale = Boolean(simData.meta?.isLazer) && !o.classicScore;
+    const baseEntries = (osuOnlineData?.onlineScores?.length)
+      ? osuOnlineData.onlineScores.map((s) => ({
+          id: s.id,
+          player: s.player,
+          score: useLazerScale ? s.score : s.classicScore,
+          maxCombo: s.maxCombo,
+          acc: s.acc,
+          pp: s.pp,
+          grade: s.grade,
+          misses: s.misses,
+          mods: s.mods || [],
+          avatarUrl: s.avatarUrl || "",
+          isCurrent: false,
+        }))
+      : (simData.localRecords || []).map((r, idx) => ({
+          id: `loc_${idx}`,
+          player: r.player,
+          score: r.score,
+          maxCombo: r.maxCombo,
+          acc: r.acc,
+          pp: 0,
+          grade: r.acc >= 99.99 ? "SS" : r.acc >= 95 ? "S" : r.acc >= 88 ? "A" : "B",
+          misses: 0,
+          mods: [],
+          avatarUrl: "",
+          isCurrent: false,
+        }));
 
-    const x = 24 * S, y = 264 * S, w = 232 * S, rh = 38 * S, gap = 5 * S;
-    ctx.save();
-    ctx.textBaseline = "middle";
-    rows.forEach((r, idx) => {
-      const ry = y + idx * (rh + gap);
-      rrect(ctx, x, ry, w, rh, 7 * S);
-      ctx.fillStyle = r.isCurrent ? "rgba(34,38,46,0.62)" : "rgba(12,13,16,0.36)";
-      ctx.fill();
-      ctx.strokeStyle = r.isCurrent ? "rgba(255,255,255,0.78)" : "rgba(255,255,255,0.14)";
-      ctx.lineWidth = r.isCurrent ? 1.4 : 1;
-      ctx.stroke();
-      if (r.isCurrent) {
-        rrect(ctx, x + 3 * S, ry + 7 * S, 3 * S, rh - 14 * S, 1.5 * S);
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fill();
+    if (baseEntries.length) {
+      const curRow = {
+        id: "__CURRENT__",
+        player: simData.meta?.player || "You",
+        score: Math.round(pvAnim.score),
+        maxCombo: st.combo,
+        acc: st.acc,
+        pp: Math.round(pvAnim.pp),
+        grade: st.grade,
+        misses: st.nMiss,
+        mods: cleanMods(simData.meta?.mods),
+        avatarUrl: osuOnlineData?.player?.avatarUrl || "",
+        isCurrent: true,
+      };
+      const all = [...baseEntries, curRow].sort((a, b) => (b.score - a.score) || ((b.isCurrent ? 1 : 0) - (a.isCurrent ? 1 : 0)));
+      const curIdx = all.findIndex((x) => x.isCurrent);
+      const maxVis = 7;
+      let winStart = Math.max(0, curIdx - (maxVis - 1));
+      const winEnd = Math.min(all.length - 1, winStart + maxVis - 1);
+      if (winEnd - winStart + 1 < maxVis && winStart > 0) winStart = Math.max(0, winEnd - maxVis + 1);
+
+      const topY = 264 * S, rowH = 54 * S, rowStep = 58 * S, rowW = 312 * S;
+      const drawList = [];
+      for (let i = 0; i < all.length; i++) {
+        const r = all[i];
+        const inWin = i >= winStart && i <= winEnd;
+        const slotRel = i - winStart;
+        const targetY = topY + slotRel * rowStep;
+        const targetA = inWin ? (r.isCurrent ? 1 : (slotRel === 0 && winStart > 0 ? 0.56 : 0.68)) : 0;
+        let stAnim = pvLbAnim.get(r.id);
+        if (!stAnim || snap) {
+          stAnim = { y: targetY, a: targetA };
+          pvLbAnim.set(r.id, stAnim);
+        } else {
+          stAnim.y = smooth(stAnim.y, targetY, 10.5);
+          stAnim.a = smooth(stAnim.a, targetA, 9.5);
+        }
+        if (stAnim.a > 0.025) drawList.push({ r, rank: i + 1, y: stAnim.y, a: stAnim.a });
       }
 
-      const mc = r.isCurrent ? "#FFFFFF" : "#E4EAF2";
-      const sc = r.isCurrent ? "rgba(224,230,240,0.90)" : "rgba(198,204,214,0.66)";
-      ctx.fillStyle = mc;
-      ctx.textAlign = "left";
-      ctx.font = `700 ${Math.round(13 * S)}px ${fontFam}`;
-      ctx.fillText(`#${idx + 1}`, x + 12 * S, ry + rh / 2);
-      ctx.font = `600 ${Math.round(13 * S)}px ${fontFam}`;
-      const nm = (r.player || "Player").slice(0, 12);
-      ctx.fillText(nm, x + 36 * S, ry + 12 * S);
-      ctx.fillStyle = sc;
-      ctx.font = `500 ${Math.round(12 * S)}px ${fontFam}`;
-      ctx.fillText(fmtScore(r.score), x + 36 * S, ry + 27 * S);
-      ctx.textAlign = "right";
-      ctx.font = `600 ${Math.round(12 * S)}px ${fontFam}`;
-      ctx.fillText(`${r.maxCombo}x`, x + w - 10 * S, ry + 27 * S);
-    });
-    ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, topY - 12 * S, 420 * S, maxVis * rowStep + 22 * S);
+      ctx.clip();
+      ctx.textBaseline = "middle";
+
+      for (const pass of [0, 1]) {
+        for (const item of drawList) {
+          const { r, rank, y: ry, a } = item;
+          if ((pass === 0 && r.isCurrent) || (pass === 1 && !r.isCurrent)) continue;
+          ctx.save();
+          ctx.globalAlpha *= a;
+
+          if (r.isCurrent) {
+            rrect(ctx, 0, ry + 2 * S, rowW + 8 * S, rowH - 4 * S, 8 * S);
+            const gbg = ctx.createLinearGradient(0, 0, rowW + 10 * S, 0);
+            gbg.addColorStop(0, "rgba(6,7,10,0.66)");
+            gbg.addColorStop(1, "rgba(6,7,10,0.10)");
+            ctx.fillStyle = gbg;
+            ctx.fill();
+            rrect(ctx, 0, ry + 10 * S, 4 * S, rowH - 20 * S, 2 * S);
+            ctx.fillStyle = "#FCFDFD";
+            ctx.fill();
+          }
+
+          ctx.fillStyle = r.isCurrent ? "#F8FAFF" : "#C6CCD6";
+          ctx.textAlign = "center";
+          ctx.font = `600 ${Math.round(14.5 * S)}px ${fontFam}`;
+          ctx.fillText(String(rank), 22 * S, ry + rowH / 2);
+
+          const avSz = 42 * S, avX = 42 * S, avY = ry + (rowH - avSz) / 2;
+          const avImg = r.avatarUrl ? osuAvatarCache.get(r.avatarUrl) : null;
+          ctx.save();
+          rrect(ctx, avX, avY, avSz, avSz, 7 * S);
+          ctx.clip();
+          if (avImg) {
+            ctx.globalAlpha *= r.isCurrent ? 1 : 0.78;
+            ctx.drawImage(avImg, avX, avY, avSz, avSz);
+          } else {
+            ctx.fillStyle = "rgba(38,42,52,0.72)";
+            ctx.fillRect(avX, avY, avSz, avSz);
+          }
+          ctx.restore();
+
+          const gr = r.grade === "SS" ? "X" : (r.grade || "S");
+          ctx.save();
+          ctx.shadowColor = "rgba(0,0,0,0.9)";
+          ctx.shadowBlur = 4;
+          ctx.fillStyle = gradeColor(r.grade || "S");
+          ctx.textAlign = "right";
+          ctx.font = `700 ${Math.round(16 * S)}px ${fontFam}`;
+          ctx.fillText(gr, avX + avSz - 3 * S, avY + avSz - 7 * S);
+          ctx.restore();
+
+          const tx = avX + avSz + 10 * S, topY1 = ry + 15.5 * S, botY1 = ry + 37.5 * S, rEdge = rowW - 6 * S;
+          ctx.fillStyle = r.isCurrent ? "#FFFFFF" : "#DAE0EA";
+          ctx.textAlign = "left";
+          ctx.font = `${r.isCurrent ? 600 : 500} ${Math.round(15.5 * S)}px ${fontFam}`;
+          ctx.fillText((r.player || "Player").slice(0, 13), tx, topY1);
+
+          ctx.fillStyle = r.isCurrent ? "#E0E6F0" : "#ACB2BE";
+          ctx.font = `500 ${Math.round(14 * S)}px ${fontFam}`;
+          ctx.fillText(fmtCompactScore(r.score), tx, botY1);
+
+          const cbRight = rEdge - 72 * S;
+          ctx.textAlign = "right";
+          if (r.misses > 0) {
+            ctx.fillStyle = "#E05C5C";
+            ctx.font = `600 ${Math.round(13.5 * S)}px ${fontFam}`;
+            const mStr = String(r.misses);
+            ctx.fillText(mStr, cbRight, botY1);
+            const mW = ctx.measureText(mStr).width;
+            ctx.fillStyle = r.isCurrent ? "#E0E6F0" : "#ACB2BE";
+            ctx.font = `500 ${Math.round(14 * S)}px ${fontFam}`;
+            ctx.fillText(`${r.maxCombo}x`, cbRight - mW - 6 * S, botY1);
+          } else {
+            ctx.fillText(`${r.maxCombo}x`, cbRight, botY1);
+          }
+
+          if (r.pp > 0 || r.isCurrent) {
+            ctx.fillStyle = r.isCurrent ? "#FFFFFF" : "#DAE0EA";
+            ctx.font = `700 ${Math.round(16.5 * S)}px ${fontFam}`;
+            ctx.fillText(`${fmtScore(r.pp)}pp`, rEdge, topY1);
+          }
+          ctx.fillStyle = r.isCurrent ? "#E0E6F0" : "#ACB2BE";
+          ctx.font = `500 ${Math.round(13.5 * S)}px ${fontFam}`;
+          ctx.fillText(`${Number(r.acc || 0).toFixed(2)}%`, rEdge, botY1);
+
+          let mx = rowW + 10 * S;
+          for (const m of (r.mods || []).slice(0, 3)) {
+            const [mr, mg, mb] = modBadgeColor(m);
+            const mw = 26 * S, mh = 18 * S, my = ry + (rowH - mh) / 2;
+            rrect(ctx, mx, my, mw, mh, 4 * S);
+            ctx.fillStyle = `rgba(${Math.round(mr / 2)},${Math.round(mg / 2)},${Math.round(mb / 2)},${r.isCurrent ? 0.72 : 0.44})`;
+            ctx.fill();
+            ctx.strokeStyle = `rgba(${mr},${mg},${mb},${r.isCurrent ? 0.82 : 0.48})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = "#F5F8FF";
+            ctx.textAlign = "center";
+            ctx.font = `700 ${Math.round(9.5 * S)}px ${fontFam}`;
+            ctx.fillText(m, mx + mw / 2, my + mh / 2 + 0.5);
+            mx += mw + 3 * S;
+          }
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
   }
 
   // 3. Snappy Right Key Tap Visualizer + Live BPM
@@ -1302,32 +1577,21 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
 
   if (o.showCombo) {
     const cSz = 30 * S * (1 + pvAnim.punch * 0.14);
-    ctx.font = `700 ${Math.round(cSz)}px ${fontFam}`;
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#FAFCFF";
-    ctx.fillText(comboStr, cx - 188 * S, baseY);
+    pvOdo.combo.draw(ctx, `700 ${Math.round(cSz)}px ${fontFam}`, cSz, cx - 188 * S, baseY, 1, "#FAFCFF", "", "x");
   }
 
   if (o.showPP || o.showFcPP) {
     const px = cx + 188 * S;
     const showFcNow = o.showFcPP && pvAnim.fcAlpha > 0.02;
-    ctx.textAlign = "left";
     if (o.showPP && showFcNow) {
-      ctx.font = `700 ${Math.round(28 * S)}px ${fontFam}`;
-      ctx.fillStyle = "#FAFCFF";
-      ctx.fillText(ppStr, px, baseY);
-      const ppW = ctx.measureText(ppStr).width;
-      ctx.font = `500 ${Math.round(18.5 * S)}px ${fontFam}`;
-      ctx.fillStyle = `rgba(212,220,234,${(0.77 * pvAnim.fcAlpha).toFixed(2)})`;
-      ctx.fillText(fcStr, px + ppW + 9 * S, baseY + 3 * S);
+      const ppW = pvOdo.pp.draw(ctx, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
+      pvOdo.fcPp.draw(ctx, `500 ${Math.round(18.5 * S)}px ${fontFam}`, 18.5 * S, px + ppW + 9 * S, baseY + 3 * S, -1,
+        `rgba(212,220,234,${(0.77 * pvAnim.fcAlpha).toFixed(2)})`, "/", "pp");
     } else if (o.showPP) {
-      ctx.font = `700 ${Math.round(28 * S)}px ${fontFam}`;
-      ctx.fillStyle = "#FAFCFF";
-      ctx.fillText(`${ppStr}pp`, px, baseY);
+      pvOdo.pp.draw(ctx, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF", "", "pp");
     } else if (showFcNow) {
-      ctx.font = `700 ${Math.round(26 * S)}px ${fontFam}`;
-      ctx.fillStyle = `rgba(250,252,255,${pvAnim.fcAlpha.toFixed(2)})`;
-      ctx.fillText(fcStr.replace(/^\/\s*/, ""), px, baseY);
+      pvOdo.fcPp.draw(ctx, `700 ${Math.round(26 * S)}px ${fontFam}`, 26 * S, px, baseY, -1,
+        `rgba(250,252,255,${pvAnim.fcAlpha.toFixed(2)})`, "", "pp");
     }
   }
 
@@ -1337,9 +1601,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.fillStyle = "rgba(208,218,232,0.78)";
     ctx.font = `600 ${Math.round(11.5 * S)}px ${fontFam}`;
     ctx.fillText("UR", cx, urTop + 5 * S);
-    ctx.fillStyle = "#FAFCFF";
-    ctx.font = `700 ${Math.round(19.5 * S)}px ${fontFam}`;
-    ctx.fillText(urStr, cx, urTop + 23 * S);
+    pvOdo.ur.draw(ctx, `700 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, cx, urTop + 23 * S, 0, "#FAFCFF");
   }
   ctx.restore();
 
@@ -1624,6 +1886,7 @@ function collectOptions() {
     mbBlendFrames: Number($("optMbBlend").value),
     skipIntro: $("optSkipIntro").checked,
     showResultsScreen: $("optShowResults").checked,
+    showIntroCard: $("optShowIntroCard").checked,
     ignoreFails: $("optIgnoreFails").checked,
 
     skin: $("optSkin").value,
@@ -1687,6 +1950,7 @@ function applyPreset(p) {
   setVal("optMbBlend", p.mbBlendFrames);
   setChk("optSkipIntro", p.skipIntro);
   setChk("optShowResults", p.showResultsScreen);
+  setChk("optShowIntroCard", p.showIntroCard);
   setChk("optIgnoreFails", p.ignoreFails);
 
   if (p.skin) setVal("optSkin", p.skin);

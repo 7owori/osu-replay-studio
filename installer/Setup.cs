@@ -287,7 +287,7 @@ namespace OsuReplayStudioSetup
 
     internal static class InstallerCore
     {
-        public const string AppVersion = "2.6.0";
+        public const string AppVersion = "2.7.0";
         private const string FooterMagic = "ORSZIP01";
 
         [DllImport("shell32.dll")]

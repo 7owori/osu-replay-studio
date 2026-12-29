@@ -5,6 +5,7 @@ const { execFile } = require("child_process");
 const { parseOsrHeader } = require("./lib/osr");
 const { RenderManager, resolvePaths, PROJECT_ROOT, exactEngineDiffCache, applyExactCalibration } = require("./lib/danser");
 const { getReplaySimulation, getLocalBeatmapRecords, parseSkinIni, findSkinSprite, findSkinAudio, lookupBeatmapMetaMap, searchBeatmapMd5Set } = require("./lib/replay-sim");
+const { fetchOnlineBundle, IMG_DIR } = require("./lib/osu-web");
 const { AutoUpdater, GITHUB_REPO } = require("./lib/updater");
 const APP_VERSION = require("./package.json").version || "2.1.0";
 
@@ -360,6 +361,57 @@ function startServer(config = {}) {
         if (!rp || !fs.existsSync(rp)) return sendJson(res, 404, { error: "Replay not found" });
         const exact = await renderManager.probeExactDiff(rp);
         return sendJson(res, 200, exact || {});
+      }
+
+      // Async public osu.ppy.sh data for Intro Cards & Online Leaderboard (cached, non-blocking!)
+      if (req.method === "GET" && pathname === "/api/osu-online") {
+        const rp = parsed.searchParams.get("path") || "";
+        if (!rp || !fs.existsSync(rp)) return sendJson(res, 404, { error: "Replay not found" });
+        const sim = getReplaySimulation(rp, paths.danserDir, paths.osuSongsDir);
+        const toAssetUrl = (fp) => (fp ? `/api/osu-asset?file=${encodeURIComponent(path.basename(fp))}` : "");
+        const bundle = await fetchOnlineBundle({
+          playerName: sim.meta.player,
+          beatmapId: sim.meta.beatmapId,
+          ffmpegExe: paths.ffmpegExe,
+          withScoreAvatars: true,
+        });
+        return sendJson(res, 200, {
+          player: bundle.player
+            ? {
+                ...bundle.player,
+                avatarPath: undefined,
+                coverPath: undefined,
+                avatarUrl: toAssetUrl(bundle.player.avatarPath) || bundle.player.avatarUrl,
+                coverUrl: toAssetUrl(bundle.player.coverPath) || bundle.player.coverUrl,
+              }
+            : null,
+          beatmap: bundle.beatmap
+            ? {
+                ...bundle.beatmap,
+                coverPath: undefined,
+                mapperAvatarPath: undefined,
+                coverUrl: toAssetUrl(bundle.beatmap.coverPath) || bundle.beatmap.coverUrl,
+                mapperAvatarUrl: toAssetUrl(bundle.beatmap.mapperAvatarPath) || bundle.beatmap.mapperAvatarUrl,
+              }
+            : null,
+          onlineScores: (bundle.onlineScores || []).map((s) => ({
+            ...s,
+            avatarPath: undefined,
+            avatarUrl: toAssetUrl(s.avatarPath) || s.avatarUrl,
+          })),
+        });
+      }
+
+      // Serve cached osu.ppy.sh images (avatars/covers) safely to the preview canvas
+      if (req.method === "GET" && pathname === "/api/osu-asset") {
+        const file = path.basename(parsed.searchParams.get("file") || "");
+        if (!file || !/^[a-f0-9]+\.(png|jpg|jpeg)$/i.test(file)) { res.writeHead(400); res.end(); return; }
+        const full = path.join(IMG_DIR, file);
+        if (!fs.existsSync(full)) { res.writeHead(404); res.end(); return; }
+        const ext = path.extname(full).toLowerCase();
+        res.writeHead(200, { "Content-Type": MIME[ext] || "image/png", "Cache-Control": "max-age=86400" });
+        fs.createReadStream(full).pipe(res);
+        return;
       }
 
       // Serve exact beatmap audio with HTTP Range support for Rewind-style preview!
