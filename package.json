@@ -1,6 +1,6 @@
 {
   "name": "osu-replay-studio",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "osu! Studio — локальный рендер реплеев osu! с Minimal Ghost HUD и NVENC",
   "author": "owori",
   "main": "electron-main.js",

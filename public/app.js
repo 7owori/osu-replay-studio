@@ -8,6 +8,7 @@ let selectedReplay = null;
 let lastOutputPath = null;
 let isRendering = false;
 let hudStyle = "cpol";
+let leaderboardMode = "global";
 
 // Live Instant 60 FPS Rewind-style Preview State + Independent Volume + Real Skin Hitsounds!
 let simData = null;
@@ -143,11 +144,11 @@ function modBadgesHtml(mods) {
 const ZONES_CPOL = {
   full:       { left: "0.5%", top: "0.5%", width: "99%",  height: "99%",  label: "Весь экран" },
   playfield:  { left: "16%",  top: "5%",   width: "68%",  height: "89%",  label: "Игровое поле / Рамка скина" },
-  topBar:     { left: "27%",  top: "0.8%", width: "46%",  height: "4.8%", label: "Верхняя панель (★ / BPM / счёт)" },
-  hpBar:      { left: "0.8%", top: "1.4%", width: "14.8%",height: "2.4%", label: "Полоса HP (ч/б в углу)" },
-  strain:     { left: "0.8%", top: "4.0%", width: "14.8%",height: "11.5%",label: "График (aim / speed / reading)" },
-  hitCounter: { left: "0.8%", top: "16.5%",width: "14.5%",height: "5.2%", label: "Счётчик 100 / 50 / Miss / SB" },
-  records:    { left: "0.4%", top: "24%",  width: "21%",  height: "39%",  label: "Лидерборд (онлайн + локальные)" },
+  topBar:     { left: "26%",  top: "0.8%", width: "48%",  height: "4.8%", label: "Верхняя панель (★ / BPM / счёт)" },
+  hpBar:      { left: "41%",  top: "0.9%", width: "18%",  height: "3.6%", label: "Полоса HP (симметричная по центру)" },
+  strain:     { left: "0.8%", top: "1.6%", width: "14.8%",height: "10.8%",label: "График (aim / speed / reading)" },
+  hitCounter: { left: "0.8%", top: "13.0%",width: "14.5%",height: "4.8%", label: "Счётчик 100 / 50 / Miss / SB" },
+  records:    { left: "0.4%", top: "18.5%",width: "21%",  height: "39%",  label: "Лидерборд (глобальный / локальный)" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
   keys:       { left: "81%",  top: "43.5%",width: "18%",  height: "11%",  label: "Клавиши K1/K2 + BPM" },
   combo:      { left: "34%",  top: "93.5%",width: "7%",   height: "5.5%", label: "Комбо (прыжок на 100x)" },
@@ -1039,18 +1040,33 @@ class OdometerCounter {
       }
     }
   }
+  digitAdv(ctx, d, px, baseAdv) {
+    if (d === 1) return Math.max(ctx.measureText("1").width + px * 0.11, baseAdv * 0.72);
+    return baseAdv;
+  }
+  slotAdv(ctx, sl, px, baseAdv) {
+    if (!sl || !sl.ribbon || !sl.ribbon.length) return baseAdv;
+    if (sl.prog >= 0.999 || sl.ribbon.length <= 1) return this.digitAdv(ctx, sl.ribbon[sl.ribbon.length - 1], px, baseAdv);
+    const fIdx = this.easeOut(sl.prog) * (sl.ribbon.length - 1);
+    const i0 = Math.max(0, Math.min(sl.ribbon.length - 1, Math.floor(fIdx)));
+    const i1 = Math.min(sl.ribbon.length - 1, i0 + 1);
+    const frac = fIdx - i0;
+    const w0 = this.digitAdv(ctx, sl.ribbon[i0], px, baseAdv);
+    const w1 = this.digitAdv(ctx, sl.ribbon[i1], px, baseAdv);
+    return w0 + (w1 - w0) * frac;
+  }
   draw(ctx, font, px, anchorX, cy, align, col, prefix = "", suffix = "") {
     ctx.save();
     ctx.font = font;
     ctx.textBaseline = "middle";
-    const digitW = ctx.measureText("8").width + px * 0.06;
+    const baseAdv = ctx.measureText("8").width + px * 0.05;
     const preW = prefix ? ctx.measureText(prefix).width + px * 0.14 : 0;
     const sufW = suffix ? ctx.measureText(suffix).width + px * 0.06 : 0;
     let totalW = preW + sufW;
     for (let p = this.placeCount - 1; p >= 0; p--) {
-      totalW += digitW;
-      if (this.decimals > 0 && p === this.decimals) totalW += px * 0.28;
-      else if (this.spaceGroups && p > this.decimals && (p - this.decimals) % 3 === 0) totalW += px * 0.28;
+      totalW += this.slotAdv(ctx, this.slots.get(p), px, baseAdv);
+      if (this.decimals > 0 && p === this.decimals) totalW += px * 0.25;
+      else if (this.spaceGroups && p > this.decimals && (p - this.decimals) % 3 === 0) totalW += px * 0.25;
     }
     let x = align < 0 ? anchorX : (align > 0 ? anchorX - totalW : anchorX - totalW / 2);
     ctx.fillStyle = col;
@@ -1063,6 +1079,7 @@ class OdometerCounter {
     ctx.textAlign = "center";
     for (let p = this.placeCount - 1; p >= 0; p--) {
       const sl = this.slots.get(p) || { ribbon: [0], prog: 1, dir: 1 };
+      const digitW = this.slotAdv(ctx, sl, px, baseAdv);
       const cx = x + digitW / 2;
       if (sl.prog >= 0.999 || sl.ribbon.length <= 1) {
         ctx.fillText(String(sl.ribbon[sl.ribbon.length - 1]), cx, cy);
@@ -1086,10 +1103,10 @@ class OdometerCounter {
       }
       x += digitW;
       if (this.decimals > 0 && p === this.decimals) {
-        ctx.fillText(".", x + px * 0.14, cy);
-        x += px * 0.28;
+        ctx.fillText(".", x + px * 0.125, cy);
+        x += px * 0.25;
       } else if (this.spaceGroups && p > this.decimals && (p - this.decimals) % 3 === 0) {
-        x += px * 0.28;
+        x += px * 0.25;
       }
     }
     if (suffix) {
@@ -1167,35 +1184,69 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   pvOdo.pp.update(st.pp, dtSec, snap);
   pvOdo.fcPp.update(st.fcPp, dtSec, snap);
 
-  // 0. Monochrome (ЧБ) HP Bar in Top-Left Corner (right above strain graph!)
+  // 0. Symmetrical Center-Shrinking Monochrome HP Bar right in the Top-Center space!
+  const topCy = 28 * S;
   if (o.showHpBar) {
-    const bx = 24 * S, by = 24 * S, bw = 260 * S, bh = 6.5 * S;
+    const cx0 = W / 2, bw = 310 * S, bh = 7 * S, bx = cx0 - bw / 2, by = topCy - bh / 2;
     const hpCl = Math.max(0, Math.min(1, pvAnim.hp));
     ctx.save();
+    ctx.strokeStyle = "rgba(224,232,244,0.36)";
+    ctx.lineWidth = 1.4 * S;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(bx - 7 * S, topCy - 4.5 * S); ctx.lineTo(bx - 7 * S, topCy + 4.5 * S);
+    ctx.moveTo(bx + bw + 7 * S, topCy - 4.5 * S); ctx.lineTo(bx + bw + 7 * S, topCy + 4.5 * S);
+    ctx.stroke();
+
     rrect(ctx, bx, by, bw, bh, bh / 2);
-    ctx.fillStyle = "rgba(8, 9, 12, 0.55)";
+    ctx.fillStyle = "rgba(8,9,13,0.58)";
     ctx.fill();
-    ctx.save();
-    ctx.clip();
-    const fw = Math.max(bh, bw * hpCl);
-    const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-    gr.addColorStop(0, "rgba(178, 184, 194, 0.76)");
-    gr.addColorStop(1, "rgba(248, 250, 252, 0.98)");
-    rrect(ctx, bx, by, fw, bh, bh / 2);
-    ctx.fillStyle = gr;
-    ctx.fill();
-    ctx.restore();
+
+    if (hpCl > 0.008) {
+      const fw = Math.max(bh, bw * hpCl);
+      const fx = cx0 - fw / 2;
+      const low = hpCl < 0.30;
+      const lb = low ? Math.min(1, (0.30 - hpCl) / 0.22) : 0;
+      const er = Math.round(206 + lb * 44), eg = Math.round(214 - lb * 108), eb = Math.round(228 - lb * 124);
+
+      ctx.save();
+      rrect(ctx, fx - 2 * S, by - 3 * S, fw + 4 * S, bh + 6 * S, (bh + 6 * S) / 2);
+      ctx.fillStyle = `rgba(${er},${eg},${eb},${(0.18 + lb * 0.14).toFixed(2)})`;
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      rrect(ctx, bx, by, bw, bh, bh / 2);
+      ctx.clip();
+      const gr = ctx.createLinearGradient(fx, 0, fx + fw, 0);
+      gr.addColorStop(0, `rgba(${er},${eg},${eb},0.96)`);
+      gr.addColorStop(0.5, "#FFFFFF");
+      gr.addColorStop(1, `rgba(${er},${eg},${eb},0.96)`);
+      rrect(ctx, fx, by, fw, bh, bh / 2);
+      ctx.fillStyle = gr;
+      ctx.fill();
+      ctx.restore();
+    }
     rrect(ctx, bx, by, bw, bh, bh / 2);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.19)";
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
     ctx.lineWidth = 1;
     ctx.stroke();
+
+    const dr = 2.6 * S;
+    ctx.fillStyle = "rgba(244,248,255,0.65)";
+    ctx.beginPath();
+    ctx.moveTo(cx0, by + bh + 2 * S);
+    ctx.lineTo(cx0 + dr, by + bh + 2 * S + dr);
+    ctx.lineTo(cx0, by + bh + 2 * S + dr * 2);
+    ctx.lineTo(cx0 - dr, by + bh + 2 * S + dr);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
-  // 1. Minimal Ghost Top Telemetry (FIXED position — never shifts for borders! Natural kerning!)
-  const topCy = 28 * S;
+  // 1. Minimal Ghost Top Telemetry (FIXED position — cleanly flanking center HP bar!)
   if (o.showTopBar || o.showScore) {
-    const cx = W / 2, leftEdge = cx - 410 * S, rightEdge = cx + 410 * S;
+    const cx = W / 2, leftEdge = cx - 445 * S, rightEdge = cx + 445 * S;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.75)";
     ctx.shadowBlur = 4;
@@ -1226,11 +1277,12 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.restore();
   }
 
-  // 2. Borderless Minimal Ghost Strain Graph
-  const strainTop = o.showHpBar ? 48 * S : 24 * S;
+  // 2. Borderless Minimal Ghost Strain Graph (top-left, right below top margin!)
+  const strainTop = 22 * S;
+  const strainH = 84 * S;
   const strainDrawn = Boolean(o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1);
   if (strainDrawn) {
-    const px = 24 * S, py = strainTop, pw = 260 * S, ph = 88 * S;
+    const px = 24 * S, py = strainTop, pw = 260 * S, ph = strainH;
     const n = simData.aimStrains.length;
     const step = pw / (n - 1);
     const usableH = ph - 5 * S;
@@ -1293,9 +1345,10 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   }
 
   // 2b. Dedicated Hit Counter Row (100 / 50 / MISS / SB)
+  const hitBaseY = strainDrawn ? (strainTop + strainH + 36 * S) : 24 * S;
   if (o.showHitCounter) {
     const sx = 26 * S;
-    const by = strainDrawn ? (strainTop + 88 * S + 44 * S) : (o.showHpBar ? 54 * S : 28 * S);
+    const by = hitBaseY;
     const colW = 64 * S;
     const cols = [
       ["100", st.n100, "#6EE888"],
@@ -1324,10 +1377,13 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.restore();
   }
 
-  // 2c. cpol-Style Animated Live Climbing Leaderboard (Online Top-50 + Local fallback!)
-  if (o.showRecords) {
+  // 2c. cpol-Style Animated Live Climbing Leaderboard (Separate Global vs Local modes!)
+  const lbMode = o.leaderboardMode || (o.showRecords ? "global" : "off");
+  if (lbMode !== "off") {
     const useLazerScale = Boolean(simData.meta?.isLazer) && !o.classicScore;
-    const baseEntries = (osuOnlineData?.onlineScores?.length)
+    const pNameLower = String(simData.meta?.player || "").toLowerCase();
+    const pAvUrl = osuOnlineData?.player?.avatarUrl || "";
+    const baseEntries = (lbMode === "global" && osuOnlineData?.onlineScores?.length)
       ? osuOnlineData.onlineScores.map((s) => ({
           id: s.id,
           player: s.player,
@@ -1351,7 +1407,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
           grade: r.acc >= 99.99 ? "SS" : r.acc >= 95 ? "S" : r.acc >= 88 ? "A" : "B",
           misses: 0,
           mods: [],
-          avatarUrl: "",
+          avatarUrl: String(r.player || "").toLowerCase() === pNameLower ? pAvUrl : "",
           isCurrent: false,
         }));
 
@@ -1366,7 +1422,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
         grade: st.grade,
         misses: st.nMiss,
         mods: cleanMods(simData.meta?.mods),
-        avatarUrl: osuOnlineData?.player?.avatarUrl || "",
+        avatarUrl: pAvUrl,
         isCurrent: true,
       };
       const all = [...baseEntries, curRow].sort((a, b) => (b.score - a.score) || ((b.isCurrent ? 1 : 0) - (a.isCurrent ? 1 : 0)));
@@ -1376,7 +1432,8 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       const winEnd = Math.min(all.length - 1, winStart + maxVis - 1);
       if (winEnd - winStart + 1 < maxVis && winStart > 0) winStart = Math.max(0, winEnd - maxVis + 1);
 
-      const topY = 264 * S, rowH = 54 * S, rowStep = 58 * S, rowW = 312 * S;
+      const topY = o.showHitCounter ? (hitBaseY + 54 * S) : (strainDrawn ? (strainTop + strainH + 38 * S) : 24 * S);
+      const rowH = 54 * S, rowStep = 58 * S, rowW = 312 * S;
       const drawList = [];
       for (let i = 0; i < all.length; i++) {
         const r = all[i];
@@ -1716,6 +1773,22 @@ function bindPreviewInteractions() {
     });
   });
 
+  // Leaderboard Mode Pill (global / local / off)
+  const lbModePill = $("leaderboardModePill");
+  if (lbModePill) {
+    lbModePill.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        leaderboardMode = btn.dataset.lb;
+        lbModePill.querySelectorAll("button").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b === btn));
+        });
+        pvLbAnim = new Map();
+        $("pvEngineImg").hidden = true;
+        drawPreviewFrame();
+      });
+    });
+  }
+
   // Rewind-style transport: Play/Pause, -5s/+5s, Speed, Inline Preview Volume Slider, Mute, Scrub & Hotkeys!
   try {
     const savedV = Number(localStorage.getItem("ors.pvVol"));
@@ -1918,7 +1991,8 @@ function collectOptions() {
     showScore: $("optShowScore").checked,
     showCombo: $("optShowCombo").checked,
     showHpBar: $("optShowHpBar").checked,
-    showRecords: $("optShowRecords").checked,
+    leaderboardMode,
+    showRecords: leaderboardMode !== "off",
     showMods: $("optShowMods").checked,
     showSkinBorder: $("optShowSkinBorder").checked,
     classicScore: $("optClassicScore").checked,
@@ -1987,7 +2061,17 @@ function applyPreset(p) {
   setChk("optShowScore", p.showScore);
   setChk("optShowCombo", p.showCombo);
   setChk("optShowHpBar", p.showHpBar);
-  setChk("optShowRecords", p.showRecords);
+  if (p.leaderboardMode === "global" || p.leaderboardMode === "local" || p.leaderboardMode === "off") {
+    leaderboardMode = p.leaderboardMode;
+  } else if (typeof p.showRecords === "boolean") {
+    leaderboardMode = p.showRecords ? "global" : "off";
+  }
+  const lbPill = $("leaderboardModePill");
+  if (lbPill) {
+    lbPill.querySelectorAll("button").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.lb === leaderboardMode));
+    });
+  }
   setChk("optShowMods", p.showMods);
   setChk("optShowSkinBorder", p.showSkinBorder);
   setChk("optClassicScore", p.classicScore);

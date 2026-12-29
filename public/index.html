@@ -289,11 +289,20 @@
                 </div>
               </div>
 
+              <div class="hud-style-row" data-zone="records" style="margin-top:8px;">
+                <span class="hud-style-lbl">Лидерборд скоров</span>
+                <div class="pill" id="leaderboardModePill">
+                  <button type="button" data-lb="global" aria-pressed="true">Глобальный</button>
+                  <button type="button" data-lb="local" aria-pressed="false">Локальный</button>
+                  <button type="button" data-lb="off" aria-pressed="false">Выкл</button>
+                </div>
+              </div>
+
               <div class="toggle-grid">
                 <label class="egg-toggle" data-zone="full"><input id="optShowHud" type="checkbox" checked /><span class="sq"></span><span><b>Показывать HUD</b></span></label>
                 <label class="egg-toggle" data-zone="topBar"><input id="optShowTopBar" type="checkbox" checked /><span class="sq"></span><span>Верхняя панель (★ / BPM)</span></label>
                 <label class="egg-toggle" data-zone="topBar"><input id="optShowScore" type="checkbox" checked /><span class="sq"></span><span>Счёт, точность и ранг</span></label>
-                <label class="egg-toggle" data-zone="hpBar"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP (ч/б в углу)</span></label>
+                <label class="egg-toggle" data-zone="hpBar"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP (симметричная сверху)</span></label>
                 <label class="egg-toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span class="sq"></span><span>График (aim / speed / reading)</span></label>
                 <label class="egg-toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span class="sq"></span><span>Клавиши K1/K2 (визуализатор)</span></label>
                 <label class="egg-toggle" data-zone="keys"><input id="optShowTapBpm" type="checkbox" checked /><span class="sq"></span><span>BPM нажатий у клавиш</span></label>
@@ -303,7 +312,6 @@
                 <label class="egg-toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span class="sq"></span><span>Шкала точности</span></label>
                 <label class="egg-toggle" data-zone="ur"><input id="optShowUR" type="checkbox" checked /><span class="sq"></span><span>Unstable Rate (UR)</span></label>
                 <label class="egg-toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span class="sq"></span><span>Счётчик 100 / 50 / Miss / SB</span></label>
-                <label class="egg-toggle" data-zone="records"><input id="optShowRecords" type="checkbox" checked /><span class="sq"></span><span>Лидерборд (онлайн + локальные)</span></label>
                 <label class="egg-toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span class="sq"></span><span>Иконки модов (без Lazer)</span></label>
                 <label class="egg-toggle" data-zone="playfield"><input id="optShowSkinBorder" type="checkbox" checked /><span class="sq"></span><span>Рамка из скина <small id="skinBorderHint" style="color:var(--dim)"></small></span></label>
                 <label class="egg-toggle" data-zone="aimError"><input id="optShowAimError" type="checkbox" /><span class="sq"></span><span>Aim Error Meter</span></label>
