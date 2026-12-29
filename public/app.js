@@ -146,9 +146,9 @@ const ZONES_CPOL = {
   playfield:  { left: "16%",  top: "5%",   width: "68%",  height: "89%",  label: "Игровое поле / Рамка скина" },
   topBar:     { left: "26%",  top: "0.8%", width: "48%",  height: "4.8%", label: "Верхняя панель (★ / BPM / счёт)" },
   hpBar:      { left: "41%",  top: "0.9%", width: "18%",  height: "3.6%", label: "Полоса HP (симметричная по центру)" },
-  strain:     { left: "0.8%", top: "1.6%", width: "14.8%",height: "10.8%",label: "График (aim / speed / reading)" },
-  hitCounter: { left: "0.8%", top: "13.0%",width: "14.5%",height: "4.8%", label: "Счётчик 100 / 50 / Miss / SB" },
-  records:    { left: "0.4%", top: "18.5%",width: "21%",  height: "39%",  label: "Лидерборд (глобальный / локальный)" },
+  strain:     { left: "0.6%", top: "23%",  width: "16.2%",height: "10.5%",label: "График (aim / speed / reading)" },
+  hitCounter: { left: "0.6%", top: "34.5%",width: "16.2%",height: "4.8%", label: "Счётчик 100 / 50 / Miss / SB" },
+  records:    { left: "0.3%", top: "39.8%",width: "21%",  height: "38%",  label: "Лидерборд (глобальный / локальный)" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
   keys:       { left: "81%",  top: "43.5%",width: "18%",  height: "11%",  label: "Клавиши K1/K2 + BPM" },
   combo:      { left: "34%",  top: "93.5%",width: "7%",   height: "5.5%", label: "Комбо (прыжок на 100x)" },
@@ -1186,8 +1186,10 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
 
   // 0. Symmetrical Center-Shrinking Monochrome HP Bar right in the Top-Center space!
   const topCy = 28 * S;
+  const hpHalf = 150 * S;
+  const sideGap = 36 * S;
   if (o.showHpBar) {
-    const cx0 = W / 2, bw = 310 * S, bh = 7 * S, bx = cx0 - bw / 2, by = topCy - bh / 2;
+    const cx0 = W / 2, bw = hpHalf * 2, bh = 7 * S, bx = cx0 - hpHalf, by = topCy - bh / 2;
     const hpCl = Math.max(0, Math.min(1, pvAnim.hp));
     ctx.save();
     ctx.strokeStyle = "rgba(224,232,244,0.36)";
@@ -1244,9 +1246,9 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.restore();
   }
 
-  // 1. Minimal Ghost Top Telemetry (FIXED position — cleanly flanking center HP bar!)
+  // 1. Minimal Ghost Top Telemetry: 100% symmetrically anchored OUTWARD from the centered HP bar!
   if (o.showTopBar || o.showScore) {
-    const cx = W / 2, leftEdge = cx - 445 * S, rightEdge = cx + 445 * S;
+    const cx = W / 2;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.75)";
     ctx.shadowBlur = 4;
@@ -1254,35 +1256,42 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.textBaseline = "middle";
 
     if (o.showTopBar) {
-      ctx.fillStyle = "#F8FAFF";
-      ctx.font = `700 ${Math.round(22 * S)}px ${fontFam}`;
-      ctx.textAlign = "left";
-      ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge, topCy);
-
+      const leftAnchor = cx - hpHalf - sideGap;
+      const bpmTxt = `${Math.round(st.curBpm)} bpm`;
       ctx.fillStyle = "rgba(232,238,248,0.85)";
       ctx.font = `500 ${Math.round(19 * S)}px ${fontFam}`;
-      ctx.fillText(`${Math.round(st.curBpm)} bpm`, leftEdge + 100 * S, topCy);
+      ctx.textAlign = "right";
+      ctx.fillText(bpmTxt, leftAnchor, topCy);
+      const bpmW = ctx.measureText(bpmTxt).width;
+
+      ctx.fillStyle = "#F8FAFF";
+      ctx.font = `700 ${Math.round(22 * S)}px ${fontFam}`;
+      ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftAnchor - bpmW - 22 * S, topCy);
     }
 
     if (o.showScore) {
+      const rightAnchor = cx + hpHalf + sideGap;
+      const scW = pvOdo.score.draw(ctx, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, rightAnchor, topCy, -1, "#FAFCFF");
+      const accL = rightAnchor + Math.max(scW, 64 * S) + 24 * S;
+      const accW = pvOdo.acc.draw(ctx, `500 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, accL, topCy, -1, "rgba(236,242,250,0.92)", "", "%");
       ctx.fillStyle = gradeColor(st.grade);
       ctx.font = `700 ${Math.round(24 * S)}px ${fontFam}`;
-      ctx.textAlign = "center";
-      ctx.fillText(st.grade, rightEdge - 14 * S, topCy);
-
-      const accR = rightEdge - 44 * S;
-      const accW = pvOdo.acc.draw(ctx, `500 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, accR, topCy, 1, "rgba(236,242,250,0.92)", "", "%");
-      pvOdo.score.draw(ctx, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, accR - Math.max(accW, 82 * S) - 24 * S, topCy, 1, "#FAFCFF");
+      ctx.textAlign = "left";
+      ctx.fillText(st.grade, accL + accW + 18 * S, topCy);
     }
     ctx.restore();
   }
 
-  // 2. Borderless Minimal Ghost Strain Graph (top-left, right below top margin!)
-  const strainTop = 22 * S;
+  // 2. Borderless Minimal Ghost Strain Graph (flush 18..312px right above Hit Counters & mid-left Leaderboard!)
+  const colLeft = 18 * S, colRight = 312 * S, colW = colRight - colLeft;
+  const lbTopY = H * 0.40;
+  const hitBaseY = lbTopY - 54 * S;
   const strainH = 84 * S;
+  const strainBottom = (o.showHitCounter ? hitBaseY : lbTopY) - 34 * S;
+  const strainTop = strainBottom - strainH;
   const strainDrawn = Boolean(o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1);
   if (strainDrawn) {
-    const px = 24 * S, py = strainTop, pw = 260 * S, ph = strainH;
+    const px = colLeft, py = strainTop, pw = colW, ph = strainH;
     const n = simData.aimStrains.length;
     const step = pw / (n - 1);
     const usableH = ph - 5 * S;
@@ -1330,39 +1339,41 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.lineWidth = 1.3;
     ctx.beginPath(); ctx.moveTo(splitX, py + 3 * S); ctx.lineTo(splitX, py + ph); ctx.stroke();
 
-    const ly = py + ph + 14 * S;
-    const legend = [[26, "#6ACE70", "aim"], [96, "#ECF0F6", "speed"], [180, "#E8524A", "reading"]];
+    const ly = py + ph + 13 * S;
     ctx.font = `500 ${Math.round(13 * S)}px ${fontFam}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
+    const readW = 19 * S + ctx.measureText("reading").width;
+    const legend = [
+      [colLeft, "#6ACE70", "aim"],
+      [colLeft + colW * 0.38, "#ECF0F6", "speed"],
+      [colRight - readW, "#E8524A", "reading"],
+    ];
     for (const [lx, col, txt] of legend) {
-      rrect(ctx, lx * S, ly - 2.6 * S, 14 * S, 5.2 * S, 2.6 * S);
+      rrect(ctx, lx, ly - 2.6 * S, 14 * S, 5.2 * S, 2.6 * S);
       ctx.fillStyle = col;
       ctx.fill();
       ctx.fillStyle = "rgba(232,238,246,0.90)";
-      ctx.fillText(txt, (lx + 19) * S, ly);
+      ctx.fillText(txt, lx + 19 * S, ly);
     }
   }
 
-  // 2b. Dedicated Hit Counter Row (100 / 50 / MISS / SB)
-  const hitBaseY = strainDrawn ? (strainTop + strainH + 36 * S) : 24 * S;
+  // 2b. Dedicated Hit Counter Row (100 / 50 / MISS / SB) — evenly aligned flush to 18..312px right above Leaderboard!
   if (o.showHitCounter) {
-    const sx = 26 * S;
     const by = hitBaseY;
-    const colW = 64 * S;
+    const step = (colW - 36 * S) / 3;
     const cols = [
-      ["100", st.n100, "#6EE888"],
-      ["50", st.n50, "#F5C451"],
-      ["MISS", st.nMiss, "#F26B64"],
-      ["SB", st.nSb || 0, "#D68CFF"],
+      ["100", st.n100, "#6EE888", colLeft + step * 0],
+      ["50", st.n50, "#F5C451", colLeft + step * 1],
+      ["MISS", st.nMiss, "#F26B64", colLeft + step * 2],
+      ["SB", st.nSb || 0, "#D68CFF", colRight - 36 * S],
     ];
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.72)";
     ctx.shadowBlur = 3;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    cols.forEach(([lbl, val, col], idx) => {
-      const cx0 = sx + colW * idx;
+    cols.forEach(([lbl, val, col, cx0]) => {
       ctx.globalAlpha = val > 0 ? 0.96 : 0.54;
       ctx.fillStyle = col;
       ctx.beginPath();
@@ -1404,9 +1415,9 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
           maxCombo: r.maxCombo,
           acc: r.acc,
           pp: 0,
-          grade: r.acc >= 99.99 ? "SS" : r.acc >= 95 ? "S" : r.acc >= 88 ? "A" : "B",
-          misses: 0,
-          mods: [],
+          grade: r.grade || (r.acc >= 99.99 ? "SS" : r.acc >= 95 ? "S" : r.acc >= 88 ? "A" : "B"),
+          misses: r.misses || 0,
+          mods: Array.isArray(r.mods) ? r.mods : [],
           avatarUrl: String(r.player || "").toLowerCase() === pNameLower ? pAvUrl : "",
           isCurrent: false,
         }));
@@ -1432,7 +1443,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       const winEnd = Math.min(all.length - 1, winStart + maxVis - 1);
       if (winEnd - winStart + 1 < maxVis && winStart > 0) winStart = Math.max(0, winEnd - maxVis + 1);
 
-      const topY = o.showHitCounter ? (hitBaseY + 54 * S) : (strainDrawn ? (strainTop + strainH + 38 * S) : 24 * S);
+      const topY = lbTopY;
       const rowH = 54 * S, rowStep = 58 * S, rowW = 312 * S;
       const drawList = [];
       for (let i = 0; i < all.length; i++) {
@@ -1545,9 +1556,9 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
             const [mr, mg, mb] = modBadgeColor(m);
             const mw = 26 * S, mh = 18 * S, my = ry + (rowH - mh) / 2;
             rrect(ctx, mx, my, mw, mh, 4 * S);
-            ctx.fillStyle = `rgba(${Math.round(mr / 2)},${Math.round(mg / 2)},${Math.round(mb / 2)},${r.isCurrent ? 0.72 : 0.44})`;
+            ctx.fillStyle = `rgba(${Math.round(mr * 0.58)},${Math.round(mg * 0.58)},${Math.round(mb * 0.58)},${r.isCurrent ? 0.82 : 0.62})`;
             ctx.fill();
-            ctx.strokeStyle = `rgba(${mr},${mg},${mb},${r.isCurrent ? 0.82 : 0.48})`;
+            ctx.strokeStyle = `rgba(${mr},${mg},${mb},${r.isCurrent ? 0.92 : 0.74})`;
             ctx.lineWidth = 1;
             ctx.stroke();
             ctx.fillStyle = "#F5F8FF";

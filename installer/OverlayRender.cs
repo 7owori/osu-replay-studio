@@ -1091,8 +1091,12 @@ namespace OsuStudioOverlay
                 catch { _skinBorderBmp = null; }
             }
 
-            // Strain graph cleanly anchored at top-left (HP bar now lives symmetrically in top-center!)
-            _strainPlotRect = new RectangleF(24f * _s, 22f * _s, 260f * _s, 84f * _s);
+            // Left column unified horizontal bounds (18..312 = 294px, flush with Leaderboard right edge!)
+            // Vertically anchored right above the mid-left Leaderboard!
+            float lbTopY = _h * 0.40f;
+            float hitBaseY = lbTopY - 54f * _s;
+            float strainBottom = (_c.showHitCounter ? hitBaseY : lbTopY) - 34f * _s;
+            _strainPlotRect = new RectangleF(18f * _s, strainBottom - 84f * _s, 294f * _s, 84f * _s);
             if (_c.showStrainGraph && _c.aimStrains != null && _c.aimStrains.Length > 1)
             {
                 _strainLit = BakeStrainBitmap((int)Math.Ceiling(_strainPlotRect.Width), (int)Math.Ceiling(_strainPlotRect.Height), true);
@@ -1628,27 +1632,35 @@ namespace OsuStudioOverlay
             }
         }
 
-        // Renders the 4.15s cpol 2-slide Intro with unfolding body + slate curtain wipe transition!
+        private static double EaseOutQuint(double t)
+        {
+            double u = 1.0 - Math.Max(0.0, Math.Min(1.0, t));
+            return 1.0 - u * u * u * u * u;
+        }
+
+        // Renders the 4.55s cpol 2-slide Intro with silky quintic entrance + unfolding body + slate curtain wipe!
         private void DrawIntroOverlay(Graphics g, double videoSec)
         {
-            double dur = _c.introDurationSec > 1.0 ? _c.introDurationSec : 4.15;
+            double dur = _c.introDurationSec > 1.0 ? _c.introDurationSec : 4.55;
             if (videoSec < 0 || videoSec > dur || _introSlide1Head == null) return;
 
-            // Smooth fade-in (0..0.32s) and fade-out (dur-0.42..dur)
-            double masterAlpha = 1.0;
-            if (videoSec < 0.32)
+            // Silky fade-in (0..0.72s) and fade-out (dur-0.58..dur)
+            double veilAlpha = 1.0;
+            double outFactor = 1.0;
+            if (videoSec < 0.72)
             {
-                double u = videoSec / 0.32;
-                masterAlpha = u * u * (3.0 - 2.0 * u);
+                double u = videoSec / 0.72;
+                veilAlpha = u * u * (3.0 - 2.0 * u);
             }
-            else if (videoSec > dur - 0.42)
+            if (videoSec > dur - 0.58)
             {
-                double u = Math.Max(0.0, (dur - videoSec) / 0.42);
-                masterAlpha = u * u * (3.0 - 2.0 * u);
+                double u = Math.Max(0.0, (dur - videoSec) / 0.58);
+                outFactor = u * u * (3.0 - 2.0 * u);
+                veilAlpha = Math.Min(veilAlpha, outFactor);
             }
 
-            // Dark translucent veil so dimmed gameplay/HUD softly glows underneath (matching intro_1.0.png!)
-            int veilA = (int)Math.Round(238 * masterAlpha);
+            // Dark translucent veil so dimmed gameplay/HUD softly glows underneath
+            int veilA = (int)Math.Round(238 * veilAlpha);
             if (veilA > 2)
             {
                 using (var vb = new SolidBrush(Color.FromArgb(veilA, 6, 7, 10)))
@@ -1660,50 +1672,67 @@ namespace OsuStudioOverlay
             int bh = _introSlide1Body.Height;
             float gap = 50f * _s;
             float totalH = hh + gap + bh;
+
+            // Smooth quintic entrance glide + gentle scale for Header (0.08s -> 0.80s)
+            double headIn = EaseOutQuint((videoSec - 0.08) / 0.72);
+            double headAlpha = Math.Min(1.0, Math.Max(0.0, (videoSec - 0.06) / 0.55)) * outFactor;
+            headAlpha = headAlpha * headAlpha * (3.0 - 2.0 * headAlpha);
+
+            float glideY = (float)((1.0 - headIn) * 26.0 * _s) + (float)((1.0 - outFactor) * -14.0 * _s);
+            float scale = (float)(0.965 + 0.035 * headIn) * (float)(0.97 + 0.03 * outFactor);
+
             float baseX = (_w - cw) * 0.5f;
-            float headY = (_h - totalH) * 0.5f - 18f * _s;
+            float headY = (_h - totalH) * 0.5f - 18f * _s + glideY;
             float bodyY = headY + hh + gap;
 
-            // Slide 1 Body unfolding height (0.04s -> 0.52s, matching intro_0.3.png!)
-            double unfold = 1.0;
-            if (videoSec < 0.52)
-            {
-                double u = Math.Max(0.0, Math.Min(1.0, (videoSec - 0.04) / 0.48));
-                double inv = 1.0 - u;
-                unfold = 1.0 - inv * inv * inv;
-            }
+            // Silky Body unfolding height + opacity ramp (0.20s -> 0.96s)
+            double unfold = EaseOutQuint((videoSec - 0.20) / 0.76);
+            double bodyAlpha = Math.Min(1.0, Math.Max(0.0, (videoSec - 0.18) / 0.48)) * outFactor;
+            bodyAlpha = bodyAlpha * bodyAlpha * (3.0 - 2.0 * bodyAlpha);
 
-            // Curtain wipe transition (1.78s -> 2.30s, exact match to intro_1.85.png & intro_2.15.png!)
-            const double tWipeStart = 1.78;
-            const double tWipeMid   = 2.04;
-            const double tWipeEnd   = 2.30;
+            // Curtain wipe transition (2.15s -> 2.68s)
+            const double tWipeStart = 2.15;
+            const double tWipeMid   = 2.41;
+            const double tWipeEnd   = 2.68;
 
             bool showSlide2 = videoSec >= tWipeMid;
             Bitmap curHead = showSlide2 ? _introSlide2Head : _introSlide1Head;
             Bitmap curBody = showSlide2 ? _introSlide2Body : _introSlide1Body;
 
-            // Draw soft outer drop shadow behind both cards
-            int shA = (int)Math.Round(105 * masterAlpha);
-            if (shA > 4)
+            var oldTransform = g.Transform;
+            if (Math.Abs(scale - 1.0f) > 0.001f)
             {
-                DrawSoftShadow(g, new RectangleF(baseX, headY, cw, hh), 16f * _s, shA);
+                g.TranslateTransform(_w * 0.5f, _h * 0.5f);
+                g.ScaleTransform(scale, scale);
+                g.TranslateTransform(-_w * 0.5f, -_h * 0.5f);
+            }
+
+            // Soft outer drop shadow behind both cards
+            int shHead = (int)Math.Round(105 * headAlpha);
+            if (shHead > 4)
+                DrawSoftShadow(g, new RectangleF(baseX, headY, cw, hh), 16f * _s, shHead);
+
+            int shBody = (int)Math.Round(105 * bodyAlpha);
+            if (shBody > 4 && unfold > 0.04)
+            {
                 float curBh = (float)(bh * unfold);
                 if (curBh > 8f)
-                    DrawSoftShadow(g, new RectangleF(baseX, bodyY, cw, curBh), 14f * _s, shA);
+                    DrawSoftShadow(g, new RectangleF(baseX, bodyY, cw, curBh), 14f * _s, shBody);
             }
 
             // Draw Header Card
-            DrawBitmapAlpha(g, curHead, baseX, headY, masterAlpha);
+            if (headAlpha > 0.005)
+                DrawBitmapAlpha(g, curHead, baseX, headY, headAlpha);
 
             // Draw Body Card (clipped smoothly during initial unfold)
-            if (unfold > 0.02)
+            if (unfold > 0.02 && bodyAlpha > 0.005)
             {
                 float visH = Math.Max(6f, (float)(bh * unfold));
                 var oldClip = g.Clip;
                 using (var bClip = DrawUtil.RoundedRect(new RectangleF(baseX, bodyY, cw, visH), 14f * _s))
                 {
                     g.SetClip(bClip, CombineMode.Intersect);
-                    DrawBitmapAlpha(g, curBody, baseX, bodyY, masterAlpha);
+                    DrawBitmapAlpha(g, curBody, baseX, bodyY, bodyAlpha);
                 }
                 g.Clip = oldClip;
             }
@@ -1726,19 +1755,21 @@ namespace OsuStudioOverlay
                     coverTop = (float)e;
                     coverBot = 1f;
                 }
-                DrawCurtainWipe(g, new RectangleF(baseX, headY, cw, hh), 16f * _s, coverTop, coverBot, masterAlpha);
-                DrawCurtainWipe(g, new RectangleF(baseX, bodyY, cw, bh), 14f * _s, coverTop, coverBot, masterAlpha);
+                DrawCurtainWipe(g, new RectangleF(baseX, headY, cw, hh), 16f * _s, coverTop, coverBot, outFactor);
+                DrawCurtainWipe(g, new RectangleF(baseX, bodyY, cw, bh), 14f * _s, coverTop, coverBot, outFactor);
             }
 
             // Slide 2 Golden Star Footer (★ 6.51 • 190bpm)
             if (videoSec >= tWipeMid - 0.06 && _introSlide2Foot != null)
             {
-                double fIn = Math.Max(0.0, Math.Min(1.0, (videoSec - (tWipeMid - 0.06)) / 0.28));
-                double fAlpha = masterAlpha * (fIn * fIn * (3.0 - 2.0 * fIn));
+                double fIn = Math.Max(0.0, Math.Min(1.0, (videoSec - (tWipeMid - 0.06)) / 0.34));
+                double fAlpha = outFactor * (fIn * fIn * (3.0 - 2.0 * fIn));
                 float fx = (_w - _introSlide2Foot.Width) * 0.5f;
                 float fy = bodyY + bh + 18f * _s;
                 DrawBitmapAlpha(g, _introSlide2Foot, fx, fy, fAlpha);
             }
+
+            g.Transform = oldTransform;
         }
 
         private void DrawSoftShadow(Graphics g, RectangleF r, float rad, int alpha)
@@ -1972,50 +2003,113 @@ namespace OsuStudioOverlay
 
                 if (_c.hitResults != null && _c.hitResults.Length > 4)
                 {
-                    float gx = lx, gy = py + 114f * _s, gw = 640f * _s, gh = 112f * _s;
-                    _tc.Draw(g, "HP GRAPH", FontWeight.SemiBold, 12.5f * _s, gx, gy - 14f * _s, -1, Color.FromArgb(132, 198, 204, 214), 50);
+                    float gx = lx, gy = py + 114f * _s, gw = 640f * _s, gh = 186f * _s;
+                    int cnt = Math.Min(120, _c.hitResults.Length);
+                    var rawHp = new double[cnt];
+                    double sumHp = 0, minHp = 1.0;
+                    for (int i = 0; i < cnt; i++)
+                    {
+                        int idx = (int)((long)i * (_c.hitResults.Length - 1) / Math.Max(1, cnt - 1));
+                        double v = Math.Max(0.0, Math.Min(1.0, _c.hitResults[idx].hp));
+                        rawHp[i] = v;
+                        sumHp += v;
+                        if (v < minHp) minHp = v;
+                    }
+                    int avgPct = (int)Math.Round((sumHp / cnt) * 100.0);
+                    int minPct = (int)Math.Round(minHp * 100.0);
+                    double lenSec = Math.Max(1.0, (_c.mapEnd - _c.mapStart) / (1000.0 * Math.Max(0.5, _c.clockRate)));
+                    string lenStr = string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}", (int)(lenSec / 60), (int)(lenSec % 60));
+
+                    _tc.Draw(g, "HP GRAPH", FontWeight.SemiBold, 12.5f * _s, gx, gy - 15f * _s, -1, Color.FromArgb(145, 200, 206, 218), 50);
+                    _tc.Draw(g, string.Format(CultureInfo.InvariantCulture, "AVG {0}%   ·   MIN {1}%   ·   DRAIN {2}", avgPct, minPct, lenStr),
+                        FontWeight.Medium, 12.5f * _s, gx + gw, gy - 15f * _s, 1, Color.FromArgb(150, 202, 208, 220), 50);
 
                     using (var gBg = DrawUtil.RoundedRect(new RectangleF(gx, gy, gw, gh), 10f * _s))
-                    using (var gbFill = new SolidBrush(Color.FromArgb(115, 6, 7, 10)))
-                    using (var gPen = new Pen(Color.FromArgb(36, 255, 255, 255), 1f * _s))
+                    using (var gbFill = new SolidBrush(Color.FromArgb(118, 6, 7, 10)))
+                    using (var gPen = new Pen(Color.FromArgb(38, 255, 255, 255), 1f * _s))
                     {
                         g.FillPath(gbFill, gBg);
 
                         var oldClip = g.Clip;
                         g.SetClip(gBg, CombineMode.Intersect);
 
-                        int cnt = Math.Min(110, _c.hitResults.Length);
-                        var rawHp = new double[cnt];
-                        for (int i = 0; i < cnt; i++)
+                        float padL = 44f * _s, padR = 14f * _s, padTop = 22f * _s, padBot = 30f * _s;
+                        float plotW = gw - padL - padR;
+                        float plotH = gh - padTop - padBot;
+
+                        // Subtle horizontal 100% / 50% / 0% gridlines
+                        using (var gridPen = new Pen(Color.FromArgb(24, 255, 255, 255), 1f * _s))
                         {
-                            int idx = (int)((long)i * (_c.hitResults.Length - 1) / Math.Max(1, cnt - 1));
-                            rawHp[i] = Math.Max(0.0, Math.Min(1.0, _c.hitResults[idx].hp));
+                            for (int gi = 0; gi <= 2; gi++)
+                            {
+                                float ly = gy + padTop + plotH * (gi / 2f);
+                                g.DrawLine(gridPen, gx + padL, ly, gx + gw - padR, ly);
+                                string yLbl = gi == 0 ? "100%" : gi == 1 ? "50%" : "0%";
+                                _tc.Draw(g, yLbl, FontWeight.Regular, 10.5f * _s, gx + padL - 8f * _s, ly, 1, Color.FromArgb(118, 194, 200, 214), 30);
+                            }
+                            for (int ti = 0; ti <= 2; ti++)
+                            {
+                                float lxT = gx + padL + plotW * (ti / 2f);
+                                int secT = (int)Math.Round(lenSec * (ti / 2.0));
+                                string tLbl = string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}", secT / 60, secT % 60);
+                                _tc.Draw(g, tLbl, FontWeight.Regular, 10.5f * _s, lxT, gy + gh - 13f * _s, ti == 0 ? -1 : ti == 2 ? 1 : 0, Color.FromArgb(118, 194, 200, 214), 30);
+                            }
                         }
-                        // 3-tap smooth so HP curve looks clean and silky
+
                         var pts = new PointF[cnt];
                         var area = new PointF[cnt + 2];
-                        float padTop = 16f * _s, padBot = 12f * _s;
-                        float innerH = gh - padTop - padBot;
                         for (int i = 0; i < cnt; i++)
                         {
                             double sm = rawHp[i];
                             if (i > 0 && i < cnt - 1) sm = (rawHp[i - 1] + rawHp[i] * 2.0 + rawHp[i + 1]) * 0.25;
-                            float px = gx + gw * ((float)i / Math.Max(1, cnt - 1));
-                            float ppy = gy + gh - padBot - (float)sm * innerH;
+                            float px = gx + padL + plotW * ((float)i / Math.Max(1, cnt - 1));
+                            float ppy = gy + padTop + plotH - (float)sm * plotH;
                             pts[i] = new PointF(px, ppy);
                             area[i] = pts[i];
                         }
-                        area[cnt] = new PointF(gx + gw, gy + gh);
-                        area[cnt + 1] = new PointF(gx, gy + gh);
+                        area[cnt] = new PointF(gx + padL + plotW, gy + padTop + plotH);
+                        area[cnt + 1] = new PointF(gx + padL, gy + padTop + plotH);
 
-                        using (var areaBr = new LinearGradientBrush(new RectangleF(gx, gy, gw, gh),
-                            Color.FromArgb(66, 240, 244, 250), Color.FromArgb(6, 240, 244, 250), LinearGradientMode.Vertical))
+                        using (var areaBr = new LinearGradientBrush(new RectangleF(gx, gy + padTop, gw, plotH + 2f),
+                            Color.FromArgb(64, 240, 244, 250), Color.FromArgb(6, 240, 244, 250), LinearGradientMode.Vertical))
                             g.FillPolygon(areaBr, area);
-                        using (var linePen = new Pen(Color.FromArgb(232, 244, 246, 250), 2.1f * _s) { LineJoin = LineJoin.Round })
+                        using (var linePen = new Pen(Color.FromArgb(236, 244, 246, 250), 2.2f * _s) { LineJoin = LineJoin.Round })
                             g.DrawLines(linePen, pts);
+
+                        // Plot exact red miss markers directly along the HP curve!
+                        double spanMs = Math.Max(1.0, _c.mapEnd - _c.mapStart);
+                        using (var mPen = new Pen(Color.FromArgb(110, 242, 107, 100), 1.3f * _s))
+                        using (var mDot = new SolidBrush(Color.FromArgb(245, 242, 107, 100)))
+                        {
+                            for (int i = 0; i < _c.hitResults.Length; i++)
+                            {
+                                var hr = _c.hitResults[i];
+                                if (hr.res != 0) continue;
+                                float u = (float)Math.Max(0.0, Math.Min(1.0, (hr.t - _c.mapStart) / spanMs));
+                                float missX = gx + padL + u * plotW;
+                                float missY = gy + padTop + plotH - (float)Math.Max(0.0, Math.Min(1.0, hr.hp)) * plotH;
+                                g.DrawLine(mPen, missX, missY, missX, gy + padTop + plotH);
+                                g.FillEllipse(mDot, missX - 3.2f * _s, missY - 3.2f * _s, 6.4f * _s, 6.4f * _s);
+                            }
+                        }
 
                         g.Clip = oldClip;
                         g.DrawPath(gPen, gBg);
+                    }
+
+                    // Clean beatmap stats footer strip right below HP GRAPH
+                    var bm = _c.introBeatmap;
+                    if (bm != null)
+                    {
+                        string statsFoot = string.Format(CultureInfo.InvariantCulture,
+                            "AR {0:0.##}   ·   OD {1:0.##}   ·   CS {2:0.##}   ·   HP {3:0.##}   ·   {4} BPM",
+                            bm.effAr, bm.effOd, bm.cs, bm.hp, bm.bpm > 0 ? bm.bpm : 180);
+                        _tc.Draw(g, statsFoot, FontWeight.Medium, 13.5f * _s, gx, gy + gh + 22f * _s, -1, Color.FromArgb(156, 206, 212, 224), 50);
+                    }
+                    if (!string.IsNullOrEmpty(_c.playedAt))
+                    {
+                        string dtShort = _c.playedAt.Length >= 16 ? _c.playedAt.Substring(0, 16).Replace("T", " ") : _c.playedAt;
+                        _tc.Draw(g, dtShort, FontWeight.Regular, 13f * _s, gx + gw, gy + gh + 22f * _s, 1, Color.FromArgb(132, 196, 202, 214), 50);
                     }
                 }
 
@@ -2325,7 +2419,7 @@ namespace OsuStudioOverlay
         {
             float cx = _w / 2f;
             float cy = 28f * _s;
-            float bw = 310f * _s;
+            float bw = 300f * _s;
             float bh = 7f * _s;
             float bx = cx - bw * 0.5f;
             float by = cy - bh * 0.5f;
@@ -2421,44 +2515,50 @@ namespace OsuStudioOverlay
                 g.FillPolygon(dBr, dia);
         }
 
-        // 1. Minimal Ghost Top Telemetry with true Odometer rolling Score & Accuracy
+        // 1. Minimal Ghost Top Telemetry: 100% symmetrically anchored OUTWARD from the centered HP bar!
         private void DrawMinimalTopBar(Graphics g, double bpm, string grade)
         {
             float cx = _w / 2f;
-            float leftEdge = cx - 445f * _s;
-            float rightEdge = cx + 445f * _s;
+            float hpHalf = 150f * _s;
+            float sideGap = 36f * _s;
             float cy = 28f * _s;
 
             if (_c.showTopBar)
             {
-                using (var sp = DrawUtil.StarPath(leftEdge + 9f * _s, cy, 8.8f * _s, 3.8f * _s))
+                // Right-to-left from exact (cx - hpHalf - sideGap) so left & right margins to HP bar are IDENTICAL!
+                float leftAnchor = cx - hpHalf - sideGap;
+                string bpmTxt = Math.Round(bpm).ToString(CultureInfo.InvariantCulture) + " bpm";
+                float bpmW = _tc.Draw(g, bpmTxt, FontWeight.Medium, 19f * _s, leftAnchor, cy, 1, Color.FromArgb(215, 232, 238, 248), 145);
+
+                string srTxt = _c.stars.ToString("0.00", CultureInfo.InvariantCulture);
+                float srRight = leftAnchor - bpmW - 22f * _s;
+                float srW = _tc.Draw(g, srTxt, FontWeight.Bold, 22f * _s, srRight, cy, 1, Color.FromArgb(252, 248, 250, 255), 155);
+
+                float starCx = srRight - srW - 14f * _s;
+                using (var sp = DrawUtil.StarPath(starCx, cy, 8.8f * _s, 3.8f * _s))
                 using (var sSh = new SolidBrush(Color.FromArgb(140, 0, 0, 0)))
                 using (var sBr = new SolidBrush(Color.FromArgb(250, 248, 250, 255)))
                 {
                     g.TranslateTransform(0, 1.3f * _s); g.FillPath(sSh, sp); g.TranslateTransform(0, -1.3f * _s);
                     g.FillPath(sBr, sp);
                 }
-
-                _tc.Draw(g, _c.stars.ToString("0.00", CultureInfo.InvariantCulture), FontWeight.Bold, 22f * _s,
-                    leftEdge + 24f * _s, cy, -1, Color.FromArgb(252, 248, 250, 255), 155);
-
-                _tc.Draw(g, Math.Round(bpm).ToString(CultureInfo.InvariantCulture) + " bpm", FontWeight.Medium, 19f * _s,
-                    leftEdge + 100f * _s, cy, -1, Color.FromArgb(215, 232, 238, 248), 145);
             }
 
             if (_c.showScore)
             {
-                _tc.Draw(g, grade, FontWeight.Bold, 24f * _s, rightEdge - 14f * _s, cy, 0, DrawUtil.GradeColor(grade), 155);
+                // Left-to-right from exact (cx + hpHalf + sideGap) -> 100% symmetrical distance from center HP bar!
+                float rightAnchor = cx + hpHalf + sideGap;
+                float scW = _odoScore.Draw(g, _tc, FontWeight.Bold, 23f * _s, rightAnchor, cy, -1, Color.FromArgb(252, 250, 252, 255), 155);
 
-                float accRight = rightEdge - 44f * _s;
-                float accW = _odoAcc.Draw(g, _tc, FontWeight.Medium, 19.5f * _s, accRight, cy, 1, Color.FromArgb(234, 236, 242, 250), 145, "", "%");
+                float accLeft = rightAnchor + Math.Max(scW, 64f * _s) + 24f * _s;
+                float accW = _odoAcc.Draw(g, _tc, FontWeight.Medium, 19.5f * _s, accLeft, cy, -1, Color.FromArgb(234, 236, 242, 250), 145, "", "%");
 
-                float scoreRight = accRight - Math.Max(accW, 82f * _s) - 24f * _s;
-                _odoScore.Draw(g, _tc, FontWeight.Bold, 23f * _s, scoreRight, cy, 1, Color.FromArgb(252, 250, 252, 255), 155);
+                float grLeft = accLeft + accW + 18f * _s;
+                _tc.Draw(g, grade, FontWeight.Bold, 24f * _s, grLeft, cy, -1, DrawUtil.GradeColor(grade), 155);
             }
         }
 
-        // 2. Borderless Minimal Ghost Strain Graph
+        // 2. Borderless Minimal Ghost Strain Graph (flush 18..312px right above Hit Counters & Leaderboard!)
         private void DrawMinimalStrainGraph(Graphics g, double progress)
         {
             float splitX = _strainPlotRect.X + _strainPlotRect.Width * (float)progress;
@@ -2475,10 +2575,11 @@ namespace OsuStudioOverlay
             using (var phPen = new Pen(Color.FromArgb(215, 255, 255, 255), 1.4f * _s))
                 g.DrawLine(phPen, splitX, _strainPlotRect.Y + 3f * _s, splitX, _strainPlotRect.Bottom);
 
-            float ly = _strainPlotRect.Bottom + 14f * _s;
-            DrawLegendItem(g, 26f * _s, ly, Color.FromArgb(255, 106, 206, 112), "aim");
-            DrawLegendItem(g, 96f * _s, ly, Color.FromArgb(255, 236, 240, 246), "speed");
-            DrawLegendItem(g, 180f * _s, ly, Color.FromArgb(255, 232, 82, 74), "reading");
+            float ly = _strainPlotRect.Bottom + 13f * _s;
+            DrawLegendItem(g, _strainPlotRect.Left, ly, Color.FromArgb(255, 106, 206, 112), "aim");
+            DrawLegendItem(g, _strainPlotRect.Left + _strainPlotRect.Width * 0.38f, ly, Color.FromArgb(255, 236, 240, 246), "speed");
+            float readW = 19f * _s + _tc.MeasureWidth("reading", FontWeight.Medium, 13f * _s, Color.White, 125);
+            DrawLegendItem(g, _strainPlotRect.Right - readW, ly, Color.FromArgb(255, 232, 82, 74), "reading");
         }
 
         private void DrawLegendItem(Graphics g, float x, float cy, Color col, string text)
@@ -2490,17 +2591,18 @@ namespace OsuStudioOverlay
             _tc.Draw(g, text, FontWeight.Medium, 13f * _s, x + 19f * _s, cy, -1, Color.FromArgb(230, 232, 238, 246), 125);
         }
 
-        // 3. Dedicated Hit Counter Block (100 / 50 / MISS / SB)
+        // 3. Dedicated Hit Counter Block (100 / 50 / MISS / SB) — evenly aligned flush to 18..312px right above Leaderboard!
         private void DrawHitCounterRow(Graphics g, int n100, int n50, int nMiss, int nSb)
         {
-            float startX = 26f * _s;
-            float baseY = (_c.showStrainGraph && _strainLit != null) ? (_strainPlotRect.Bottom + 36f * _s) : 24f * _s;
-            float colW = 64f * _s;
+            float colLeft = _strainPlotRect.Left;
+            float colRight = _strainPlotRect.Right;
+            float baseY = _h * 0.40f - 54f * _s;
+            float step = (colRight - colLeft - 36f * _s) / 3f;
 
-            DrawStatColumn(g, startX + colW * 0f, baseY, "100",  n100,  Color.FromArgb(255, 110, 232, 136));
-            DrawStatColumn(g, startX + colW * 1f, baseY, "50",   n50,   Color.FromArgb(255, 245, 196, 81));
-            DrawStatColumn(g, startX + colW * 2f, baseY, "MISS", nMiss, Color.FromArgb(255, 242, 107, 100));
-            DrawStatColumn(g, startX + colW * 3f, baseY, "SB",   nSb,   Color.FromArgb(255, 214, 140, 255));
+            DrawStatColumn(g, colLeft + step * 0f, baseY, "100",  n100,  Color.FromArgb(255, 110, 232, 136));
+            DrawStatColumn(g, colLeft + step * 1f, baseY, "50",   n50,   Color.FromArgb(255, 245, 196, 81));
+            DrawStatColumn(g, colLeft + step * 2f, baseY, "MISS", nMiss, Color.FromArgb(255, 242, 107, 100));
+            DrawStatColumn(g, colRight - 36f * _s, baseY, "SB",   nSb,   Color.FromArgb(255, 214, 140, 255));
         }
 
         private void DrawStatColumn(Graphics g, float x, float topY, string lbl, int val, Color accent)
@@ -2555,20 +2657,8 @@ namespace OsuStudioOverlay
             if (winEnd - winStart + 1 < maxVisible && winStart > 0)
                 winStart = Math.Max(0, winEnd - maxVisible + 1);
 
-            float topY;
-            if (_c.showHitCounter)
-            {
-                float hitBase = (_c.showStrainGraph && _strainLit != null) ? (_strainPlotRect.Bottom + 36f * _s) : 24f * _s;
-                topY = hitBase + 54f * _s;
-            }
-            else if (_c.showStrainGraph && _strainLit != null)
-            {
-                topY = _strainPlotRect.Bottom + 38f * _s;
-            }
-            else
-            {
-                topY = 24f * _s;
-            }
+            // Vertically centered on the left edge (flush with Strain Graph & Hit Counters above!)
+            float topY = _h * 0.40f;
             float rowH = 54f * _s;
             float rowStep = 58f * _s;
             float clipTop = topY - 12f * _s;
@@ -2729,8 +2819,8 @@ namespace OsuStudioOverlay
                     Color mc = DrawUtil.ModColor(m);
                     float mw = 26f * _s, mh = 18f * _s, my = ry + (rowH - mh) * 0.5f;
                     using (var mp = DrawUtil.RoundedRect(new RectangleF(mx, my, mw, mh), 4f * _s))
-                    using (var mb = new SolidBrush(Color.FromArgb((int)((r.isCurrent ? 180 : 108) * alpha), mc.R / 2, mc.G / 2, mc.B / 2)))
-                    using (var mPen = new Pen(Color.FromArgb((int)((r.isCurrent ? 210 : 120) * alpha), mc.R, mc.G, mc.B), 1f * _s))
+                    using (var mb = new SolidBrush(Color.FromArgb((int)((r.isCurrent ? 210 : 155) * alpha), (int)(mc.R * 0.58), (int)(mc.G * 0.58), (int)(mc.B * 0.58))))
+                    using (var mPen = new Pen(Color.FromArgb((int)((r.isCurrent ? 235 : 190) * alpha), mc.R, mc.G, mc.B), 1.1f * _s))
                     {
                         g.FillPath(mb, mp);
                         g.DrawPath(mPen, mp);
