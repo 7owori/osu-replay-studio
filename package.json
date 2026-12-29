@@ -1,6 +1,6 @@
 {
   "name": "osu-replay-studio",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "osu! Studio — локальный рендер реплеев osu! с Minimal Ghost HUD и NVENC",
   "author": "owori",
   "main": "electron-main.js",
@@ -24,6 +24,7 @@
       "server.js",
       "lib/**/*",
       "public/**/*",
+      "node_modules/rosu-pp-js/**/*",
       "build/icon.ico",
       "build/icon.png",
       "package.json"
@@ -55,5 +56,8 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "rosu-pp-js": "^4.0.1"
   }
 }

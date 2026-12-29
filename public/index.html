@@ -30,7 +30,7 @@
         <div class="brand-text">
           <div class="brand-row">
             <span class="brand-name">osu! Studio</span>
-            <span id="appVersion" class="ver-pill">v2.4.0</span>
+            <span id="appVersion" class="ver-pill">v2.5.0</span>
           </div>
           <span class="brand-sub">локальный рендер реплеев &middot; NVENC</span>
         </div>
@@ -222,7 +222,7 @@
             <!-- Tab: Skin & Background -->
             <div class="tab-content" id="tab-skin">
               <div class="ctrl">
-                <label for="optSkin">Основной скин (osu!\Skins)</label>
+                <label for="optSkin">Скин (osu!\Skins)</label>
                 <div class="skin-row">
                   <input id="skinSearch" type="text" class="field-input skin-filter" placeholder="Фильтр…" />
                   <select id="optSkin" class="field-input"></select>
@@ -232,11 +232,6 @@
               </div>
 
               <div id="lazerOskBar" class="osk-bar" hidden></div>
-
-              <div class="ctrl" data-zone="mods" style="margin-top: 10px;">
-                <label for="optFallbackSkin">Запасной скин для недостающих иконок модов и рангов</label>
-                <select id="optFallbackSkin" class="field-input"></select>
-              </div>
 
               <div class="form-grid-3" style="margin-top: 12px;">
                 <div class="ctrl" data-zone="full">
@@ -291,9 +286,9 @@
 
               <div class="toggle-grid">
                 <label class="egg-toggle" data-zone="full"><input id="optShowHud" type="checkbox" checked /><span class="sq"></span><span><b>Показывать HUD</b></span></label>
-                <label class="egg-toggle" data-zone="topBar"><input id="optShowTopBar" type="checkbox" checked /><span class="sq"></span><span>Верхняя панель (★ / BPM / счёт)</span></label>
+                <label class="egg-toggle" data-zone="topBar"><input id="optShowTopBar" type="checkbox" checked /><span class="sq"></span><span>Верхняя панель (★ / BPM)</span></label>
                 <label class="egg-toggle" data-zone="topBar"><input id="optShowScore" type="checkbox" checked /><span class="sq"></span><span>Счёт, точность и ранг</span></label>
-                <label class="egg-toggle" data-zone="topBar"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP и прогресса</span></label>
+                <label class="egg-toggle" data-zone="hpBar"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP</span></label>
                 <label class="egg-toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span class="sq"></span><span>График (aim / speed / reading)</span></label>
                 <label class="egg-toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span class="sq"></span><span>Клавиши K1/K2 (визуализатор)</span></label>
                 <label class="egg-toggle" data-zone="keys"><input id="optShowTapBpm" type="checkbox" checked /><span class="sq"></span><span>BPM нажатий у клавиш</span></label>
@@ -374,17 +369,21 @@
                 <div id="pvSpecPills" class="spec-pills"></div>
               </div>
               <div class="pv-head-right">
-                <button id="btnPvMute" class="icon-btn sm" type="button" title="Включить / выключить звук предпросмотра">
-                  <svg id="icoVolOn" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3.2 7v4h3l3.6 3V4L6.2 7H3.2Z"/>
-                    <path d="M12.6 6.2a4 4 0 0 1 0 5.6"/>
-                    <path d="M14.7 4.2a6.8 6.8 0 0 1 0 9.6"/>
-                  </svg>
-                  <svg id="icoVolOff" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden>
-                    <path d="M3.2 7v4h3l3.6 3V4L6.2 7H3.2Z"/>
-                    <path d="M12.5 7l3.5 4M16 7l-3.5 4"/>
-                  </svg>
-                </button>
+                <div class="pv-vol-wrap" title="Громкость предпросмотра">
+                  <button id="btnPvMute" class="icon-btn sm" type="button" title="Включить / выключить звук">
+                    <svg id="icoVolOn" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M3.2 7v4h3l3.6 3V4L6.2 7H3.2Z"/>
+                      <path d="M12.6 6.2a4 4 0 0 1 0 5.6"/>
+                      <path d="M14.7 4.2a6.8 6.8 0 0 1 0 9.6"/>
+                    </svg>
+                    <svg id="icoVolOff" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" hidden>
+                      <path d="M3.2 7v4h3l3.6 3V4L6.2 7H3.2Z"/>
+                      <path d="M12.5 7l3.5 4M16 7l-3.5 4"/>
+                    </svg>
+                  </button>
+                  <input id="pvVolSlider" class="slider pv-vol-slider" type="range" min="0" max="100" value="55" />
+                  <span id="pvVolVal" class="pv-vol-val">55%</span>
+                </div>
                 <button id="btnPvSnapshot" class="chip sm" type="button" title="Снять эталонный кадр напрямую из видеодвижка">Кадр движка</button>
               </div>
             </div>
@@ -410,7 +409,7 @@
               </div>
             </div>
 
-            <!-- Rewind-style Transport & Scrub Bar with Real Beatmap Audio -->
+            <!-- Rewind-style Transport & Scrub Bar with Real Beatmap Audio + Miss/100/50 Markers -->
             <audio id="pvAudio" preload="auto"></audio>
             <div class="pv-transport">
               <div class="pv-transport-btns">
@@ -420,7 +419,10 @@
               </div>
               <div class="pv-scrub-row">
                 <span id="pvCurTime" class="pv-time-mono">0:00</span>
-                <input id="pvScrub" class="slider pv-scrub-slider" type="range" min="0" max="100" value="35" step="0.05" />
+                <div class="pv-scrub-wrap">
+                  <div id="pvScrubMarkers" class="pv-scrub-markers"></div>
+                  <input id="pvScrub" class="slider pv-scrub-slider" type="range" min="0" max="100" value="35" step="0.05" />
+                </div>
                 <span id="pvDurTime" class="pv-time-mono">0:00</span>
               </div>
               <div class="pill pv-speed-pill" id="pvSpeedPill" title="Скорость предпросмотра">

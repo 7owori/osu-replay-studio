@@ -725,7 +725,23 @@ select.field-input option { background: var(--card); color: var(--title); }
   white-space: nowrap;
 }
 
-/* Rewind-style Transport & Scrub Bar */
+/* Rewind-style Inline Volume, Transport & Miss/100/50 Timeline Markers */
+.pv-vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 3px;
+  border-radius: 999px;
+  background: var(--well);
+  box-shadow: var(--edge);
+}
+.pv-vol-slider { width: 68px; margin: 0; }
+.pv-vol-val {
+  font: 500 11px var(--mono);
+  color: var(--muted);
+  min-width: 28px;
+  text-align: right;
+}
 .pv-transport {
   flex: none;
   display: flex;
@@ -746,6 +762,33 @@ select.field-input option { background: var(--card); color: var(--title); }
   align-items: center;
   gap: 8px;
 }
+.pv-scrub-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  height: 18px;
+}
+.pv-scrub-markers {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 2px;
+  bottom: 2px;
+  pointer-events: none;
+  z-index: 1;
+}
+.pv-scrub-markers i {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 2px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+}
+.pv-scrub-markers i.m-miss { background: #F26B64; opacity: 0.95; }
+.pv-scrub-markers i.m-100  { background: #6EE888; opacity: 0.85; }
+.pv-scrub-markers i.m-50   { background: #F5C451; opacity: 0.90; }
 .pv-speed-pill { flex: none; padding: 2px; border-radius: 8px; }
 .pv-speed-pill button { height: 22px; padding: 0 7px; font: 500 11px var(--mono); border-radius: 6px; }
 .pv-time-mono {
@@ -754,7 +797,7 @@ select.field-input option { background: var(--card); color: var(--title); }
   min-width: 34px;
 }
 .pv-time-mono:last-child { text-align: right; }
-.pv-scrub-slider { margin: 0; flex: 1; }
+.pv-scrub-slider { position: relative; z-index: 2; margin: 0; flex: 1; background: rgba(var(--tint), .18); }
 
 /* Audio & Clip Strip */
 .pv-strip {

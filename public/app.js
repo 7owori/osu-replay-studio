@@ -4,23 +4,37 @@ let allReplays = [];
 let replaySource = "all";
 let replaySearchTimer = null;
 let allSkins = [];
-let defaultFallbackSkin = "default";
 let selectedReplay = null;
 let lastOutputPath = null;
 let isRendering = false;
 let hudStyle = "cpol";
 
-// Live Instant 60 FPS Rewind-style Preview State + Real Audio
+// Live Instant 60 FPS Rewind-style Preview State + Independent Volume + Real Skin Hitsounds!
 let simData = null;
 let bgImage = null;
-let skinInfo = { colors: [[255, 192, 0], [0, 202, 0], [18, 124, 255], [242, 24, 57]], hasSkinBorder: false, sprites: {} };
+let skinInfo = {
+  colors: [[255, 192, 0], [0, 202, 0], [18, 124, 255], [242, 24, 57]],
+  sliderBorder: [255, 255, 255],
+  sliderTrackOverride: null,
+  hasSkinBorder: false,
+  sprites: {},
+};
 let skinImages = {};
+let tintedHitCircles = [];
+let tintedApproachCircles = [];
 let pvPlaying = false;
 let pvCurMapMs = 30000;
 let pvSpeed = 1.0;
 let pvMuted = false;
+let pvVolume = 0.55;
 let pvLastRaf = 0;
 let pvRafId = null;
+let pvLastSoundHitIdx = -1;
+
+// WebAudio real skin hitsounds for Rewind-style feel
+let audioCtx = null;
+let skinHitBuf = null;
+let skinMissBuf = null;
 
 // ============================================================
 // THEME (Monochrome Dark / Light + Circular ViewTransition)
@@ -127,9 +141,10 @@ function modBadgesHtml(mods) {
 const ZONES_CPOL = {
   full:       { left: "0.5%", top: "0.5%", width: "99%",  height: "99%",  label: "Весь экран" },
   playfield:  { left: "16%",  top: "5%",   width: "68%",  height: "89%",  label: "Игровое поле / Рамка" },
-  topBar:     { left: "27%",  top: "0.5%", width: "46%",  height: "7.5%", label: "Верхняя панель (HP / ★ / BPM / счёт)" },
-  strain:     { left: "0.8%", top: "7.2%", width: "14.8%",height: "12.5%",label: "График (aim / speed / reading)" },
-  hitCounter: { left: "0.8%", top: "20.2%",width: "14.5%",height: "5.2%", label: "Счётчик 100 / 50 / Miss / SB" },
+  topBar:     { left: "27%",  top: "1%",   width: "46%",  height: "6.5%", label: "Верхняя панель (★ / BPM / счёт)" },
+  hpBar:      { left: "40.5%",top: "6.2%", width: "19%",  height: "2.4%", label: "Полоса HP" },
+  strain:     { left: "0.8%", top: "6.2%", width: "14.8%",height: "12.5%",label: "График (aim / speed / reading)" },
+  hitCounter: { left: "0.8%", top: "19.2%",width: "14.5%",height: "5.2%", label: "Счётчик 100 / 50 / Miss / SB" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
   keys:       { left: "81%",  top: "43.5%",width: "18%",  height: "11%",  label: "Клавиши K1/K2 + BPM" },
   combo:      { left: "34%",  top: "91.5%",width: "7%",   height: "6%",   label: "Комбо (подпрыгивает на 100x)" },
@@ -142,7 +157,8 @@ const ZONES_CPOL = {
 const ZONES_CLASSIC = {
   full:       { left: "0.5%", top: "1%",   width: "99%",  height: "98%",  label: "Весь экран" },
   playfield:  { left: "16%",  top: "4%",   width: "68%",  height: "92%",  label: "Игровое поле" },
-  topBar:     { left: "75%",  top: "0.5%", width: "24%",  height: "14%",  label: "Счёт, точность, HP" },
+  topBar:     { left: "75%",  top: "0.5%", width: "24%",  height: "14%",  label: "Счёт, точность" },
+  hpBar:      { left: "0.5%", top: "0.5%", width: "42%",  height: "7%",   label: "Полоса HP" },
   strain:     { left: "0.5%", top: "30%",  width: "14%",  height: "13%",  label: "График сложности" },
   mods:       { left: "84%",  top: "14%",  width: "15%",  height: "13%",  label: "Иконки модов" },
   keys:       { left: "86%",  top: "38%",  width: "13.5%",height: "28%",  label: "Клавиши K1/K2 + BPM" },
@@ -166,11 +182,62 @@ function loadImg(url) {
   });
 }
 
+function makeTintedSprite(img, rgb) {
+  if (!img) return null;
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth || img.width || 128;
+  c.height = img.naturalHeight || img.height || 128;
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0, c.width, c.height);
+  g.globalCompositeOperation = "multiply";
+  g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "destination-in";
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+function ensureAudioCtx() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+
+async function loadAudioBuffer(url) {
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const arr = await resp.arrayBuffer();
+    const ac = ensureAudioCtx();
+    if (!ac) return null;
+    return await ac.decodeAudioData(arr);
+  } catch {
+    return null;
+  }
+}
+
+function playSkinSound(buf, volMul = 0.7) {
+  if (!buf || pvMuted || pvVolume <= 0.01) return;
+  try {
+    const ac = ensureAudioCtx();
+    if (!ac) return;
+    const src = ac.createBufferSource();
+    const gain = ac.createGain();
+    src.buffer = buf;
+    gain.gain.value = Math.max(0, Math.min(1, pvVolume * volMul));
+    src.connect(gain);
+    gain.connect(ac.destination);
+    src.start();
+  } catch {}
+}
+
 async function loadSkinSprites() {
   const skin = $("optSkin").value || "default";
-  const fb = $("optFallbackSkin").value || "";
   try {
-    const info = await fetch(`/api/skin-info?skin=${encodeURIComponent(skin)}&fallback=${encodeURIComponent(fb)}`).then((r) => r.json());
+    const info = await fetch(`/api/skin-info?skin=${encodeURIComponent(skin)}`).then((r) => r.json());
     skinInfo = info;
     const hint = $("skinBorderHint");
     if (hint) hint.textContent = info.hasSkinBorder ? "(найдена)" : "(нет в скине)";
@@ -181,6 +248,16 @@ async function loadSkinSprites() {
       })
     );
     skinImages = loaded;
+
+    // Pre-tint hitcircle & approachcircle per combo color (exact osu! / Rewind look!)
+    const cols = info.colors && info.colors.length ? info.colors : [[255, 192, 0]];
+    tintedHitCircles = loaded.hitcircle ? cols.map((c) => makeTintedSprite(loaded.hitcircle, c)) : [];
+    tintedApproachCircles = loaded.approachcircle ? cols.map((c) => makeTintedSprite(loaded.approachcircle, c)) : [];
+
+    // Load real skin hitsounds in background
+    skinHitBuf = info.hasHitAudio ? await loadAudioBuffer(`/api/skin-audio?skin=${encodeURIComponent(skin)}&kind=hit`) : null;
+    skinMissBuf = info.hasMissAudio ? await loadAudioBuffer(`/api/skin-audio?skin=${encodeURIComponent(skin)}&kind=miss`) : null;
+
     drawPreviewFrame();
   } catch {}
 }
@@ -188,11 +265,26 @@ async function loadSkinSprites() {
 function syncAudioParams() {
   const aud = $("pvAudio");
   if (!aud) return;
-  const gVol = Number($("optVolGlobal").value) / 100;
-  const mVol = Number($("optVolMusic").value) / 100;
-  aud.volume = pvMuted ? 0 : Math.max(0, Math.min(1, gVol * mVol));
+  aud.volume = pvMuted ? 0 : Math.max(0, Math.min(1, pvVolume));
   const rate = (simData?.meta?.clockRate || 1.0) * pvSpeed;
   try { aud.playbackRate = Math.max(0.25, Math.min(4.0, rate)); } catch {}
+}
+
+function renderScrubMarkers() {
+  const box = $("pvScrubMarkers");
+  if (!box) return;
+  if (!simData || !simData.hitResults?.length) { box.innerHTML = ""; return; }
+  const start = simData.meta?.mapStart || 0;
+  const end = Math.max(start + 5000, simData.meta?.mapEnd || 60000);
+  const span = Math.max(1, end - start);
+  const html = [];
+  for (const hr of simData.hitResults) {
+    if (hr.res === 300) continue;
+    const pct = Math.max(0, Math.min(100, ((hr.t - start) / span) * 100));
+    const cls = hr.res === 0 ? "m-miss" : hr.res === 100 ? "m-100" : "m-50";
+    html.push(`<i class="${cls}" style="left:${pct.toFixed(2)}%"></i>`);
+  }
+  box.innerHTML = html.join("");
 }
 
 function seekPreviewTo(ms) {
@@ -200,6 +292,7 @@ function seekPreviewTo(ms) {
   const start = simData.meta?.mapStart || 0;
   const end = Math.max(start + 5000, simData.meta?.mapEnd || 60000);
   pvCurMapMs = Math.max(0, Math.min(end, ms));
+  pvLastSoundHitIdx = findHitIndex(simData.hitResults || [], pvCurMapMs);
   $("pvScrub").value = String((pvCurMapMs / 1000).toFixed(2));
   $("pvCurTime").textContent = fmtClock(pvCurMapMs);
   const aud = $("pvAudio");
@@ -222,7 +315,6 @@ async function loadReplayPreviewData(replay) {
     const data = await fetch(`/api/replay-data?path=${encodeURIComponent(replay.filePath)}`).then((r) => r.json());
     simData = data;
 
-    // Wire real beatmap audio for Rewind-style playback!
     const aud = $("pvAudio");
     if (aud) {
       aud.pause();
@@ -235,7 +327,6 @@ async function loadReplayPreviewData(replay) {
       }
     }
 
-    // Load beatmap background in parallel
     bgImage = data.meta?.hasBg
       ? await loadImg(`/api/replay-bg?path=${encodeURIComponent(replay.filePath)}`)
       : null;
@@ -245,11 +336,12 @@ async function loadReplayPreviewData(replay) {
     const scrub = $("pvScrub");
     scrub.min = String(Math.floor(start / 1000));
     scrub.max = String(Math.ceil(end / 1000));
-    // Jump straight into active gameplay (~30% of map)
     pvCurMapMs = start + (end - start) * 0.30;
+    pvLastSoundHitIdx = findHitIndex(data.hitResults || [], pvCurMapMs);
     scrub.value = String((pvCurMapMs / 1000).toFixed(2));
     $("pvDurTime").textContent = fmtClock(end);
     $("pvCurTime").textContent = fmtClock(pvCurMapMs);
+    renderScrubMarkers();
 
     $("pvPlaceholder").hidden = true;
     $("pvDot").classList.remove("busy");
@@ -268,6 +360,8 @@ function togglePreviewPlayback() {
   $("btnPvPlay").innerHTML = pvPlaying ? "&#9208; Пауза" : "&#9654; Плей";
   const aud = $("pvAudio");
   if (pvPlaying) {
+    ensureAudioCtx();
+    pvLastSoundHitIdx = findHitIndex(simData.hitResults || [], pvCurMapMs);
     if (aud && simData.meta?.hasAudio) {
       syncAudioParams();
       try { aud.currentTime = Math.max(0, pvCurMapMs / 1000); } catch {}
@@ -296,15 +390,28 @@ function previewTick(now) {
   const clockRate = simData.meta?.clockRate || 1.0;
   const aud = $("pvAudio");
   if (aud && simData.meta?.hasAudio && !aud.paused && aud.readyState >= 2) {
-    // Lock directly to WebAudio/HTML5 audio clock -> 0ms exact A/V sync just like Rewind!
     pvCurMapMs = aud.currentTime * 1000;
   } else {
     pvCurMapMs += dt * clockRate * pvSpeed;
   }
+
+  // Trigger crisp low-latency skin hitsounds as objects are hit!
+  const hits = simData.hitResults || [];
+  const curIdx = findHitIndex(hits, pvCurMapMs);
+  if (curIdx > pvLastSoundHitIdx && curIdx - pvLastSoundHitIdx <= 4) {
+    for (let k = pvLastSoundHitIdx + 1; k <= curIdx; k++) {
+      const hr = hits[k];
+      if (hr.res > 0) playSkinSound(skinHitBuf, 0.58);
+      else if (k > 0 && hits[k - 1].combo >= 15) playSkinSound(skinMissBuf, 0.72);
+    }
+  }
+  pvLastSoundHitIdx = curIdx;
+
   const end = simData.meta?.mapEnd || 60000;
   const start = simData.meta?.mapStart || 0;
   if (pvCurMapMs > end + 800) {
     pvCurMapMs = start;
+    pvLastSoundHitIdx = -1;
     if (aud && simData.meta?.hasAudio) {
       try { aud.currentTime = start / 1000; } catch {}
     }
@@ -410,12 +517,12 @@ function drawPreviewFrame() {
   ctx.fillStyle = `rgba(0, 0, 0, ${Math.max(0, Math.min(1, o.bgDim / 100))})`;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. osu! Playfield Transform (512x384 mapped cleanly inside 1280x720)
-  const pfH = H * 0.80;
-  const pfW = pfH * (512 / 384);
+  // 2. Exact osu! Playfield Transform (512x384 with exact osu! vertical offset!)
+  const pfScale = (H * 0.80) / 384;
+  const pfW = 512 * pfScale;
+  const pfH = 384 * pfScale;
   const pfX = (W - pfW) / 2;
-  const pfY = (H - pfH) / 2 + H * 0.015;
-  const pfScale = pfW / 512;
+  const pfY = (H - pfH) / 2 + 8 * pfScale;
 
   const hasSkinBorderDrawn = Boolean(o.showSkinBorder && skinImages["scorebar-bg"]);
   if (hasSkinBorderDrawn) {
@@ -427,7 +534,6 @@ function drawPreviewFrame() {
     ctx.strokeRect(pfX - 8, pfY - 8, pfW + 16, pfH + 16);
   }
 
-  // Helper: evaluate point on slider curve at progress u in [0, 1]
   function evalSliderPos(pts, slides, u) {
     const total = Math.max(1, slides || 1);
     const raw = Math.max(0, Math.min(total, u * total));
@@ -443,63 +549,87 @@ function drawPreviewFrame() {
     ];
   }
 
-  // 3. Rewind-style .osu HitObjects: Follow Points, Bezier Sliders + Moving Slider Ball, Real Skin Digits!
+  // 3. Authentic Rewind-style .osu Playfield: Tinted Skin HitCircles + Real ApproachCircle + Skin.ini Sliders + FollowPoints!
   const preempt = meta.preempt || 600;
+  const fadeInMs = Math.min(400, preempt * 0.65);
   const radiusPx = (meta.radius || 36) * pfScale;
   const colors = skinInfo.colors && skinInfo.colors.length ? skinInfo.colors : [[255, 192, 0]];
+  const sbCol = skinInfo.sliderBorder || [255, 255, 255];
+  const stCol = skinInfo.sliderTrackOverride;
   const objs = simData.hitObjects || [];
   let comboColorIdx = 0;
 
   const visible = [];
   for (let i = 0; i < objs.length; i++) {
     const ob = objs[i];
-    if (ob.nc) comboColorIdx = (comboColorIdx + 1) % colors.length;
+    if (ob.nc && i > 0) comboColorIdx = (comboColorIdx + 1) % colors.length;
     if (ob.t > mapMs + preempt) break;
     if (ob.e + 220 >= mapMs) {
-      visible.push({ ob, idx: i, col: colors[comboColorIdx] });
+      visible.push({ ob, idx: i, colIdx: comboColorIdx, col: colors[comboColorIdx] });
     }
   }
 
-  // 3a. Follow Points between consecutive same-combo visible objects
+  // 3a. Follow Points between consecutive same-combo objects (uses skin followpoint.png if present!)
   for (let i = 0; i < visible.length - 1; i++) {
     const a = visible[i].ob;
     const b = visible[i + 1].ob;
     if (b.nc || a.k === "p" || b.k === "p") continue;
     const ax = (a.k === "s" && a.pts?.length ? a.pts[a.pts.length - 1][0] : a.x);
     const ay = (a.k === "s" && a.pts?.length ? a.pts[a.pts.length - 1][1] : a.y);
-    const dist = Math.hypot(b.x - ax, b.y - ay);
-    if (dist < 42) continue;
+    const dx = b.x - ax, dy = b.y - ay;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 44) continue;
     const dtB = b.t - mapMs;
     if (dtB <= 0 || dtB > preempt) continue;
-    const fa = Math.min(0.65, (1 - dtB / preempt) * 0.75);
+    const ang = Math.atan2(dy, dx);
+    const fa = Math.min(0.62, (1 - dtB / preempt) * 0.72);
     ctx.save();
-    ctx.fillStyle = `rgba(255,255,255,${fa.toFixed(2)})`;
-    const dots = Math.min(9, Math.max(2, Math.floor(dist / 32)));
+    ctx.globalAlpha = fa;
+    const dots = Math.min(10, Math.max(2, Math.floor((dist - 64) / 32)));
     for (let d = 1; d <= dots; d++) {
-      const u = d / (dots + 1);
-      const fx = pfX + (ax + (b.x - ax) * u) * pfScale;
-      const fy = pfY + (ay + (b.y - ay) * u) * pfScale;
-      ctx.beginPath();
-      ctx.arc(fx, fy, 2.2 * S, 0, Math.PI * 2);
-      ctx.fill();
+      const u = 0.12 + (d / (dots + 1)) * 0.76;
+      const fx = pfX + (ax + dx * u) * pfScale;
+      const fy = pfY + (ay + dy * u) * pfScale;
+      if (skinImages.followpoint) {
+        const fw = 12 * pfScale;
+        const fh = fw * (skinImages.followpoint.height / Math.max(1, skinImages.followpoint.width));
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.rotate(ang);
+        ctx.drawImage(skinImages.followpoint, -fw / 2, -fh / 2, fw, fh);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.85)";
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.2 * S, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
 
-  // 3b. Draw visible hitobjects back-to-front
+  // 3b. Draw visible hitobjects back-to-front with authentic osu! fade-in & hit-expand fade-out!
   for (let i = visible.length - 1; i >= 0; i--) {
-    const { ob, col } = visible[i];
+    const { ob, colIdx, col } = visible[i];
     const cx = pfX + ob.x * pfScale;
     const cy = pfY + ob.y * pfScale;
     const dt = ob.t - mapMs;
     let alpha = 1;
-    if (dt > 0) alpha = Math.min(1, 1 - dt / preempt + 0.35);
-    else if (mapMs > ob.e) alpha = Math.max(0, 1 - (mapMs - ob.e) / 180);
+    let expand = 1;
+    if (dt > 0) {
+      const elapsedIn = preempt - dt;
+      alpha = Math.max(0, Math.min(1, elapsedIn / fadeInMs));
+    } else if (mapMs > ob.e) {
+      const after = (mapMs - ob.e) / 210;
+      alpha = Math.max(0, 1 - after);
+      if (ob.k === "c") expand = 1 + after * 0.36;
+    }
+    if (alpha <= 0.01) continue;
 
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.globalAlpha = alpha;
 
-    // Smooth curved slider body + reverse arrow + moving slider ball & follow circle!
+    // Smooth curved slider body using Skin.ini SliderBorder & SliderTrackOverride!
     if (ob.k === "s" && ob.pts && ob.pts.length > 1) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -508,16 +638,20 @@ function drawPreviewFrame() {
       for (let j = 1; j < ob.pts.length; j++) {
         ctx.lineTo(pfX + ob.pts[j][0] * pfScale, pfY + ob.pts[j][1] * pfScale);
       }
-      ctx.strokeStyle = "rgba(255,255,255,0.78)";
-      ctx.lineWidth = radiusPx * 1.94;
+      ctx.strokeStyle = `rgba(${sbCol[0]},${sbCol[1]},${sbCol[2]},0.88)`;
+      ctx.lineWidth = radiusPx * 1.92;
       ctx.stroke();
-      ctx.strokeStyle = o.useSkinColors
-        ? `rgba(${Math.round(col[0] * 0.22)},${Math.round(col[1] * 0.22)},${Math.round(col[2] * 0.22)},0.86)`
-        : "rgba(18,20,26,0.86)";
+      if (stCol) {
+        ctx.strokeStyle = `rgba(${stCol[0]},${stCol[1]},${stCol[2]},0.76)`;
+      } else if (o.useSkinColors) {
+        ctx.strokeStyle = `rgba(${Math.round(col[0] * 0.20)},${Math.round(col[1] * 0.20)},${Math.round(col[2] * 0.20)},0.78)`;
+      } else {
+        ctx.strokeStyle = "rgba(12,14,18,0.82)";
+      }
       ctx.lineWidth = radiusPx * 1.66;
       ctx.stroke();
 
-      // Reverse arrow on repeat sliders
+      // Reverse arrow on repeat sliders (uses skin reversearrow.png if present!)
       if ((ob.sl || 1) > 1) {
         const tail = ob.pts[ob.pts.length - 1];
         const prev = ob.pts[ob.pts.length - 2];
@@ -525,26 +659,32 @@ function drawPreviewFrame() {
         ctx.save();
         ctx.translate(pfX + tail[0] * pfScale, pfY + tail[1] * pfScale);
         ctx.rotate(ang);
-        ctx.strokeStyle = "rgba(255,255,255,0.88)";
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(-radiusPx * 0.25, -radiusPx * 0.26);
-        ctx.lineTo(radiusPx * 0.26, 0);
-        ctx.lineTo(-radiusPx * 0.25, radiusPx * 0.26);
-        ctx.stroke();
+        if (skinImages.reversearrow) {
+          const rs = radiusPx * 1.35;
+          ctx.drawImage(skinImages.reversearrow, -rs / 2, -rs / 2, rs, rs);
+        } else {
+          ctx.strokeStyle = "rgba(255,255,255,0.88)";
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(-radiusPx * 0.25, -radiusPx * 0.26);
+          ctx.lineTo(radiusPx * 0.26, 0);
+          ctx.lineTo(-radiusPx * 0.25, radiusPx * 0.26);
+          ctx.stroke();
+        }
         ctx.restore();
       }
     }
 
-    // Hitcircle head (hidden once slider is underway past head)
-    const showHead = ob.k !== "s" || mapMs <= ob.t + 70;
+    // Hitcircle head with TINTED skin sprite!
+    const showHead = ob.k !== "s" || mapMs <= ob.t + 65;
     if (showHead) {
-      const drawSize = radiusPx * 2.15;
-      if (skinImages.hitcircle) {
-        ctx.drawImage(skinImages.hitcircle, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
+      const drawSize = radiusPx * 2.08 * expand;
+      const hcSprite = (o.useSkinColors && tintedHitCircles[colIdx]) ? tintedHitCircles[colIdx] : skinImages.hitcircle;
+      if (hcSprite) {
+        ctx.drawImage(hcSprite, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
       } else {
         ctx.beginPath();
-        ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+        ctx.arc(cx, cy, radiusPx * expand, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.78)`;
         ctx.fill();
         ctx.lineWidth = 3;
@@ -555,33 +695,35 @@ function drawPreviewFrame() {
         ctx.drawImage(skinImages.hitcircleoverlay, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
       }
 
-      // Real Skin Combo Digits (default-0..9.png) when available!
-      const numStr = String(ob.n || 1);
-      const hasSkinDigits = [...numStr].every((d) => Boolean(skinImages[`d${d}`]));
-      if (hasSkinDigits) {
-        const dh = radiusPx * 0.92;
-        const widths = [...numStr].map((d) => {
-          const im = skinImages[`d${d}`];
-          return dh * (im.width / Math.max(1, im.height));
-        });
-        const overlap = (skinInfo.hitCircleOverlap || 0) * pfScale * 0.45;
-        const totW = widths.reduce((a, b) => a + b, 0) - overlap * (numStr.length - 1);
-        let dx = cx - totW / 2;
-        for (let k = 0; k < numStr.length; k++) {
-          const im = skinImages[`d${numStr[k]}`];
-          ctx.drawImage(im, dx, cy - dh / 2, widths[k], dh);
-          dx += widths[k] - overlap;
+      // Real Skin Combo Digits (default-0..9.png)
+      if (mapMs <= ob.t + 20) {
+        const numStr = String(ob.n || 1);
+        const hasSkinDigits = [...numStr].every((d) => Boolean(skinImages[`d${d}`]));
+        if (hasSkinDigits) {
+          const dh = radiusPx * 0.86;
+          const widths = [...numStr].map((d) => {
+            const im = skinImages[`d${d}`];
+            return dh * (im.width / Math.max(1, im.height));
+          });
+          const overlap = (skinInfo.hitCircleOverlap || 0) * pfScale * 0.42;
+          const totW = widths.reduce((a, b) => a + b, 0) - overlap * (numStr.length - 1);
+          let dx = cx - totW / 2;
+          for (let k = 0; k < numStr.length; k++) {
+            const im = skinImages[`d${numStr[k]}`];
+            ctx.drawImage(im, dx, cy - dh / 2, widths[k], dh);
+            dx += widths[k] - overlap;
+          }
+        } else {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = `700 ${Math.round(radiusPx * 0.76)}px "Segoe UI", sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(numStr, cx, cy + 1);
         }
-      } else {
-        ctx.fillStyle = "#FFFFFF";
-        ctx.font = `700 ${Math.round(radiusPx * 0.78)}px "Segoe UI", sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(numStr, cx, cy + 1);
       }
     }
 
-    // Moving Slider Ball + Follow Circle while slider is active!
+    // Moving Slider Ball + Follow Circle while slider is active
     if (ob.k === "s" && ob.pts && ob.pts.length > 1 && mapMs >= ob.t && mapMs <= ob.e) {
       const u = (mapMs - ob.t) / Math.max(1, ob.e - ob.t);
       const [bx, by] = evalSliderPos(ob.pts, ob.sl, u);
@@ -609,20 +751,25 @@ function drawPreviewFrame() {
       }
     }
 
-    // Approach circle
+    // Real Tinted Skin ApproachCircle (identical to Rewind / osu!!)
     if (dt > 0 && dt <= preempt) {
-      const apScale = 1 + (dt / preempt) * 2.2;
-      const apR = radiusPx * apScale;
-      ctx.strokeStyle = o.useSkinColors ? `rgba(${col[0]},${col[1]},${col[2]},0.82)` : "rgba(255,255,255,0.75)";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, apR, 0, Math.PI * 2);
-      ctx.stroke();
+      const apScale = 1 + (dt / preempt) * 2.8;
+      const apSprite = (o.useSkinColors && tintedApproachCircles[colIdx]) ? tintedApproachCircles[colIdx] : skinImages.approachcircle;
+      if (apSprite) {
+        const apDraw = radiusPx * 2.08 * apScale;
+        ctx.drawImage(apSprite, cx - apDraw / 2, cy - apDraw / 2, apDraw, apDraw);
+      } else {
+        ctx.strokeStyle = o.useSkinColors ? `rgba(${col[0]},${col[1]},${col[2]},0.84)` : "rgba(255,255,255,0.75)";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radiusPx * apScale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
-  // 3c. Rewind-style Hit Judgement Pops (100 / 50 / Miss) fading cleanly at hit coordinates
+  // 3c. Rewind-style Hit Judgement Pops (100 / 50 / Miss)
   const hitsAll = simData.hitResults || [];
   const curHitIdx = findHitIndex(hitsAll, mapMs);
   for (let i = curHitIdx; i >= 0 && i > curHitIdx - 12; i--) {
@@ -635,13 +782,13 @@ function drawPreviewFrame() {
     const jx = pfX + ob.x * pfScale;
     const jy = pfY + ob.y * pfScale;
     const a = Math.max(0, 1 - age / 420);
-    const sc = 0.85 + Math.min(1, age / 90) * 0.25;
+    const sc = 0.85 + Math.min(1, age / 90) * 0.22;
     ctx.save();
     ctx.globalAlpha = a;
     const spKey = hr.res === 100 ? "hit100" : hr.res === 50 ? "hit50" : "hit0";
     const spImg = skinImages[spKey];
     if (spImg) {
-      const jh = radiusPx * 1.1 * sc;
+      const jh = radiusPx * 1.12 * sc;
       const jw = jh * (spImg.width / Math.max(1, spImg.height));
       ctx.drawImage(spImg, jx - jw / 2, jy - jh / 2, jw, jh);
     } else {
@@ -654,38 +801,57 @@ function drawPreviewFrame() {
     ctx.restore();
   }
 
-  // 4. Real .osr Cursor + Trail
+  // 4. Silky Linearly-Interpolated .osr Cursor + Dense 14-Step Smooth Trail!
   const curFrames = simData.previewCursor || [];
-  if (curFrames.length) {
-    let lo = 0, hi = curFrames.length - 1, ci = 0;
+  function evalCursorAt(tMs) {
+    if (!curFrames.length) return null;
+    if (tMs <= curFrames[0][0]) return curFrames[0];
+    const last = curFrames[curFrames.length - 1];
+    if (tMs >= last[0]) return last;
+    let lo = 0, hi = curFrames.length - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (curFrames[mid][0] <= mapMs) { ci = mid; lo = mid + 1; }
+      if (curFrames[mid][0] <= tMs) lo = mid + 1;
       else hi = mid - 1;
     }
-    const curSize = 44 * o.cursorScale * S * 1.45;
-    // Soft trail
-    for (let k = Math.max(0, ci - 6); k < ci; k++) {
-      const f = curFrames[k];
-      if (mapMs - f[0] > 160 * clockRate) continue;
-      const frac = 1 - (ci - k) / 7;
+    const i0 = Math.max(0, lo - 1);
+    const i1 = Math.min(curFrames.length - 1, lo);
+    const a = curFrames[i0], b = curFrames[i1];
+    if (b[0] <= a[0]) return a;
+    const u = (tMs - a[0]) / (b[0] - a[0]);
+    return [tMs, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3]];
+  }
+
+  if (curFrames.length) {
+    const cf = evalCursorAt(mapMs);
+    const pressed = Boolean(cf[3] & 15);
+    const expandMul = (pressed && skinInfo.cursorExpand) ? 1.24 : 1.0;
+    const baseCurSize = 44 * o.cursorScale * S * 1.38;
+
+    // Dense 14-step smooth cursor trail (every 10ms backwards)
+    for (let step = 14; step >= 1; step--) {
+      const tf = evalCursorAt(mapMs - step * 9.5 * clockRate);
+      if (!tf) continue;
+      const frac = 1 - step / 15;
+      const tx = pfX + tf[1] * pfScale;
+      const ty = pfY + tf[2] * pfScale;
       ctx.save();
-      ctx.globalAlpha = frac * 0.42;
-      const tx = pfX + f[1] * pfScale;
-      const ty = pfY + f[2] * pfScale;
+      ctx.globalAlpha = frac * frac * 0.55;
       if (o.useSkinCursor && skinImages.cursortrail) {
-        ctx.drawImage(skinImages.cursortrail, tx - curSize * 0.45, ty - curSize * 0.45, curSize * 0.9, curSize * 0.9);
+        const ts = baseCurSize * (0.62 + frac * 0.34);
+        ctx.drawImage(skinImages.cursortrail, tx - ts / 2, ty - ts / 2, ts, ts);
       } else {
         ctx.beginPath();
-        ctx.arc(tx, ty, curSize * 0.25 * frac, 0, Math.PI * 2);
+        ctx.arc(tx, ty, baseCurSize * 0.26 * frac, 0, Math.PI * 2);
         ctx.fillStyle = "#FFD84D";
         ctx.fill();
       }
       ctx.restore();
     }
-    const cf = curFrames[ci];
+
     const kx = pfX + cf[1] * pfScale;
     const ky = pfY + cf[2] * pfScale;
+    const curSize = baseCurSize * expandMul;
     if (o.useSkinCursor && skinImages.cursor) {
       ctx.drawImage(skinImages.cursor, kx - curSize / 2, ky - curSize / 2, curSize, curSize);
     } else {
@@ -706,7 +872,7 @@ function drawPreviewFrame() {
   const hitIdx = findHitIndex(hits, mapMs);
   const cur = hitIdx >= 0 ? hits[hitIdx] : null;
   const hp = cur ? cur.hp : 1;
-  const score = cur ? cur.score : 0;
+  const score = cur ? (o.classicScore ? (cur.classicScore || cur.score) : cur.score) : 0;
   const acc = cur ? cur.acc : 100;
   const combo = cur ? cur.combo : 0;
   const ur = cur ? cur.ur : 0;
@@ -773,82 +939,36 @@ function drawPreviewFrame() {
   ctx.restore();
 }
 
-// Live smooth animation state for 60fps preview (matches MinimalGhostRenderer!)
+// Live smooth animation state for 60fps preview (crisp tabular counting, zero vertical ghosting!)
 let pvAnim = null;
 function resetPvAnim() { pvAnim = null; }
-function makeJsRoller(animSec = 0.16) {
-  const slots = new Map();
-  let inited = false;
-  return {
-    update(text, dtSec, trendDir = 0) {
-      for (let i = 0; i < text.length; i++) {
-        const rIdx = text.length - 1 - i;
-        const ch = text[i];
-        let sl = slots.get(rIdx);
-        if (!sl) {
-          sl = { prev: ch, curr: ch, t: 1, dir: 1 };
-          slots.set(rIdx, sl);
-        } else if (sl.curr !== ch) {
-          if (!inited) { sl.prev = ch; sl.curr = ch; sl.t = 1; }
-          else {
-            sl.prev = sl.curr; sl.curr = ch; sl.t = 0;
-            sl.dir = trendDir !== 0 ? trendDir : (ch > sl.prev || (sl.prev === "9" && ch === "0") ? 1 : -1);
-          }
-        } else if (sl.t < 1) {
-          sl.t = Math.min(1, sl.t + dtSec / animSec);
-        }
-      }
-      inited = true;
-    },
-    advance(ch, px) {
-      if (ch === " " || ch === "." || ch === ",") return px * 0.28;
-      if (ch === "/") return px * 0.44;
-      if (ch === "%") return px * 0.82;
-      if (ch === "x") return px * 0.52;
-      if (ch === "p") return px * 0.56;
-      return px * 0.58;
-    },
-    measure(text, px) {
-      let w = 0;
-      for (let i = 0; i < text.length; i++) w += this.advance(text[i], px);
-      return w;
-    },
-    draw(ctx, text, font, px, anchorX, cy, align, col) {
-      const totalW = this.measure(text, px);
-      let x = align < 0 ? anchorX : (align > 0 ? anchorX - totalW : anchorX - totalW / 2);
-      const clipH = px * 1.24;
-      const topY = cy - clipH / 2;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x - px * 0.3, topY, totalW + px * 0.6, clipH);
-      ctx.clip();
-      ctx.font = font;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        const adv = this.advance(ch, px);
-        const sl = slots.get(text.length - 1 - i);
-        const rolling = sl && sl.t < 0.999 && ch >= "0" && ch <= "9";
-        if (!rolling) {
-          if (ch !== " ") { ctx.fillStyle = col; ctx.fillText(ch, x + adv / 2, cy); }
-        } else {
-          const inv = 1 - sl.t;
-          const ease = 1 - inv * inv * inv;
-          const travel = px * 0.78;
-          ctx.save();
-          ctx.globalAlpha = Math.pow(1 - ease, 1.35);
-          ctx.fillStyle = col;
-          ctx.fillText(sl.prev, x + adv / 2, cy - sl.dir * ease * travel);
-          ctx.globalAlpha = ease;
-          ctx.fillText(ch, x + adv / 2, cy + sl.dir * (1 - ease) * travel);
-          ctx.restore();
-        }
-        x += adv;
-      }
-      ctx.restore();
-    },
-  };
+
+function tabAdvance(ch, px) {
+  if (ch === " " || ch === "." || ch === ",") return px * 0.28;
+  if (ch === "/") return px * 0.44;
+  if (ch === "%") return px * 0.82;
+  if (ch === "x") return px * 0.52;
+  if (ch === "p") return px * 0.56;
+  return px * 0.58;
+}
+function measureTabular(text, px) {
+  let w = 0;
+  for (let i = 0; i < text.length; i++) w += tabAdvance(text[i], px);
+  return w;
+}
+function drawTabular(ctx, text, font, px, anchorX, cy, align, col) {
+  const totalW = measureTabular(text, px);
+  let x = align < 0 ? anchorX : (align > 0 ? anchorX - totalW : anchorX - totalW / 2);
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = col;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const adv = tabAdvance(ch, px);
+    if (ch !== " ") ctx.fillText(ch, x + adv / 2, cy);
+    x += adv;
+  }
 }
 
 function drawCpolHudCanvas(ctx, W, H, S, o, st) {
@@ -863,17 +983,14 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     pvAnim = {
       hp: st.hp, score: st.score, acc: st.acc, ur: st.ur, pp: st.pp, fcPp: st.fcPp, mean: 0,
       lastCombo: st.combo, punch: 0,
-      rScore: makeJsRoller(0.11), rAcc: makeJsRoller(0.16), rCombo: makeJsRoller(0.13),
-      rUr: makeJsRoller(0.18), rPp: makeJsRoller(0.18), rFc: makeJsRoller(0.20),
     };
   } else {
-    pvAnim.hp = smooth(pvAnim.hp, st.hp, 9);
-    pvAnim.score = smooth(pvAnim.score, st.score, 15);
-    pvAnim.acc = smooth(pvAnim.acc, st.acc, 11);
-    pvAnim.ur = smooth(pvAnim.ur, st.ur, 8);
-    pvAnim.pp = smooth(pvAnim.pp, st.pp, 10);
-    pvAnim.fcPp = smooth(pvAnim.fcPp, st.fcPp, 9);
-    // Combo punch ONLY on multiples of 100 (100x, 200x, 300x...)!
+    pvAnim.hp = smooth(pvAnim.hp, st.hp, 10);
+    pvAnim.score = smooth(pvAnim.score, st.score, 18);
+    pvAnim.acc = smooth(pvAnim.acc, st.acc, 14);
+    pvAnim.ur = smooth(pvAnim.ur, st.ur, 10);
+    pvAnim.pp = smooth(pvAnim.pp, st.pp, 12);
+    pvAnim.fcPp = smooth(pvAnim.fcPp, st.fcPp, 10);
     if (st.combo >= 100 && Math.floor(st.combo / 100) > Math.floor(pvAnim.lastCombo / 100)) pvAnim.punch = 1;
     else if (st.combo < pvAnim.lastCombo) pvAnim.punch = 0;
     pvAnim.lastCombo = st.combo;
@@ -887,82 +1004,82 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   const ppStr = String(Math.round(pvAnim.pp));
   const fcStr = `/ ${Math.round(pvAnim.fcPp)}pp`;
 
-  pvAnim.rScore.update(scoreStr, dtSec, st.score >= pvAnim.score ? 1 : -1);
-  pvAnim.rAcc.update(accStr, dtSec, st.acc >= pvAnim.acc ? 1 : -1);
-  pvAnim.rCombo.update(comboStr, dtSec, 1);
-  pvAnim.rUr.update(urStr, dtSec, st.ur >= pvAnim.ur ? 1 : -1);
-  pvAnim.rPp.update(ppStr, dtSec, st.pp >= pvAnim.pp ? 1 : -1);
-  pvAnim.rFc.update(fcStr, dtSec, st.fcPp >= pvAnim.fcPp ? 1 : -1);
+  const topCy = st.hasBorder ? 62 * S : 30 * S;
 
-  // 0. Clearly Visible Top HP & Progress Pill Rail
-  if (o.showHpBar) {
-    const padX = 24 * S, ry = 8 * S, rh = 6.5 * S, totW = W - padX * 2, halfW = totW / 2, midX = W / 2;
-    ctx.save();
-    rrect(ctx, padX, ry, totW, rh, rh / 2);
-    ctx.fillStyle = "rgba(8, 10, 14, 0.58)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.clip();
-
-    const hpCl = Math.max(0, Math.min(1, pvAnim.hp));
-    const hpGr = ctx.createLinearGradient(padX, 0, midX, 0);
-    hpGr.addColorStop(0, hpCl < 0.25 ? "rgba(224,72,68,0.68)" : "rgba(172,206,255,0.58)");
-    hpGr.addColorStop(1, hpCl < 0.25 ? "#F8706A" : "#F6FAFF");
-    ctx.fillStyle = hpGr;
-    ctx.fillRect(padX, ry, Math.max(3, halfW * hpCl), rh);
-
-    const prGr = ctx.createLinearGradient(midX, 0, padX + totW, 0);
-    prGr.addColorStop(0, "#F0F6FF");
-    prGr.addColorStop(1, "rgba(178,206,248,0.52)");
-    ctx.fillStyle = prGr;
-    const prW = Math.max(3, halfW * st.progress);
-    ctx.fillRect(padX + totW - prW, ry, prW, rh);
-
-    ctx.fillStyle = "rgba(255,255,255,0.68)";
-    ctx.fillRect(midX - 1 * S, ry, 2 * S, rh);
-    ctx.restore();
-  }
-
-  // 1. Minimal Ghost Top Telemetry (border-safe Y!)
-  if (o.showTopBar) {
+  // 1. Minimal Ghost Top Telemetry (border-safe Y, crisp tabular counters!)
+  if (o.showTopBar || o.showScore) {
     const cx = W / 2, leftEdge = cx - 410 * S, rightEdge = cx + 410 * S;
-    const cy = st.hasBorder ? 62 * S : 34 * S;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.75)";
     ctx.shadowBlur = 4;
     ctx.shadowOffsetY = 1.2;
     ctx.textBaseline = "middle";
 
-    ctx.fillStyle = "#F8FAFF";
-    ctx.font = `700 ${Math.round(22 * S)}px ${fontFam}`;
-    ctx.textAlign = "left";
-    ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge, cy);
+    if (o.showTopBar) {
+      ctx.fillStyle = "#F8FAFF";
+      ctx.font = `700 ${Math.round(22 * S)}px ${fontFam}`;
+      ctx.textAlign = "left";
+      ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge, topCy);
 
-    ctx.fillStyle = "rgba(232,238,248,0.86)";
-    ctx.font = `400 ${Math.round(19.5 * S)}px ${fontFam}`;
-    ctx.fillText(`${Math.round(st.curBpm)} bpm`, leftEdge + 100 * S, cy);
+      ctx.fillStyle = "rgba(232,238,248,0.86)";
+      ctx.font = `400 ${Math.round(19.5 * S)}px ${fontFam}`;
+      ctx.fillText(`${Math.round(st.curBpm)} bpm`, leftEdge + 100 * S, topCy);
+    }
 
     if (o.showScore) {
       ctx.fillStyle = gradeColor(st.grade);
       ctx.font = `700 ${Math.round(24 * S)}px ${fontFam}`;
       ctx.textAlign = "center";
-      ctx.fillText(st.grade, rightEdge - 14 * S, cy);
+      ctx.fillText(st.grade, rightEdge - 14 * S, topCy);
 
       const accR = rightEdge - 42 * S;
-      pvAnim.rAcc.draw(ctx, accStr, `400 ${Math.round(20 * S)}px ${fontFam}`, 20 * S, accR, cy, 1, "rgba(236,242,250,0.92)");
+      drawTabular(ctx, accStr, `400 ${Math.round(20 * S)}px ${fontFam}`, 20 * S, accR, topCy, 1, "rgba(236,242,250,0.92)");
 
-      const scR = accR - pvAnim.rAcc.measure(accStr, 20 * S) - 24 * S;
-      pvAnim.rScore.draw(ctx, scoreStr, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, scR, cy, 1, "#FAFCFF");
+      const scR = accR - measureTabular(accStr, 20 * S) - 24 * S;
+      drawTabular(ctx, scoreStr, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, scR, topCy, 1, "#FAFCFF");
     }
+    ctx.restore();
+  }
+
+  // 1b. Sleek Compact Centered Argon-style HP Bar (matches OverlayRender.cs 1:1!)
+  if (o.showHpBar) {
+    const cx = W / 2, barW = 340 * S, barH = 5 * S;
+    const barY = (o.showTopBar || o.showScore) ? (topCy + 20 * S) : (topCy - 2 * S);
+    const bx = cx - barW / 2;
+    const hpCl = Math.max(0, Math.min(1, pvAnim.hp));
+    const [cEdge, cMid] = hpCl < 0.25
+      ? ["rgba(238,72,68,0.92)", "#FF8480"]
+      : hpCl < 0.55
+        ? ["rgba(240,184,62,0.92)", "#FFE894"]
+        : ["rgba(118,232,162,0.90)", "#E8FCF0"];
+
+    ctx.save();
+    rrect(ctx, bx, barY, barW, barH, barH / 2);
+    ctx.fillStyle = "rgba(8, 10, 14, 0.52)";
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    const fillW = Math.max(barH, barW * hpCl);
+    const fx = cx - fillW / 2;
+    const gr = ctx.createLinearGradient(fx, 0, fx + fillW, 0);
+    gr.addColorStop(0, cEdge);
+    gr.addColorStop(0.5, cMid);
+    gr.addColorStop(1, cEdge);
+    rrect(ctx, fx, barY, fillW, barH, barH / 2);
+    ctx.fillStyle = gr;
+    ctx.fill();
+    ctx.restore();
+    rrect(ctx, bx, barY, barW, barH, barH / 2);
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.restore();
   }
 
   // 2. Borderless Minimal Ghost Strain Graph (aim / speed / reading)
   const strainDrawn = Boolean(o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1);
   if (strainDrawn) {
-    const px = 24 * S, py = 86 * S, pw = 260 * S, ph = 92 * S;
+    const px = 24 * S, py = 72 * S, pw = 260 * S, ph = 92 * S;
     const n = simData.aimStrains.length;
     const step = pw / (n - 1);
     const usableH = ph - 5 * S;
@@ -1024,10 +1141,10 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     }
   }
 
-  // 2b. Dedicated Hit Counter Row (100 / 50 / MISS / SB) — separate from UR!
+  // 2b. Dedicated Hit Counter Row (100 / 50 / MISS / SB)
   if (o.showHitCounter) {
     const sx = 26 * S;
-    const by = strainDrawn ? (86 + 92 + 44) * S : 96 * S;
+    const by = strainDrawn ? (72 + 92 + 44) * S : 84 * S;
     const colW = 64 * S;
     const cols = [
       ["100", st.n100, "#6EE888"],
@@ -1115,7 +1232,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     drawLane(simData.k2Events || [], topY + laneH + gap, "k2");
   }
 
-  // 4. Minimal Ghost Bottom Bar (Border-safe Combo + Clean UR-only + Transparent Hit Error Bar + Dynamic Live PP / FC PP)
+  // 4. Minimal Ghost Bottom Bar (Crisp Tabular Combo + Clean UR + Transparent Hit Error Bar + Dynamic Live PP / FC PP)
   const cx = W / 2;
   const lift = st.hasBorder ? 26 * S : 0;
   const baseY = H - 36 * S - lift;
@@ -1127,23 +1244,22 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
 
   if (o.showCombo) {
     const cSz = 30 * S * (1 + pvAnim.punch * 0.14);
-    pvAnim.rCombo.draw(ctx, comboStr, `700 ${Math.round(cSz)}px ${fontFam}`, cSz, cx - 188 * S, baseY, 1, "#FAFCFF");
+    drawTabular(ctx, comboStr, `700 ${Math.round(cSz)}px ${fontFam}`, cSz, cx - 188 * S, baseY, 1, "#FAFCFF");
   }
 
   if (o.showPP || o.showFcPP) {
     const px = cx + 188 * S;
     if (o.showPP && o.showFcPP) {
-      pvAnim.rPp.draw(ctx, ppStr, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
-      const ppW = pvAnim.rPp.measure(ppStr, 28 * S);
-      pvAnim.rFc.draw(ctx, fcStr, `400 ${Math.round(18.5 * S)}px ${fontFam}`, 18.5 * S, px + ppW + 7 * S, baseY + 3 * S, -1, "rgba(212,220,234,0.77)");
+      drawTabular(ctx, ppStr, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
+      const ppW = measureTabular(ppStr, 28 * S);
+      drawTabular(ctx, fcStr, `400 ${Math.round(18.5 * S)}px ${fontFam}`, 18.5 * S, px + ppW + 7 * S, baseY + 3 * S, -1, "rgba(212,220,234,0.77)");
     } else if (o.showPP) {
-      pvAnim.rPp.draw(ctx, `${ppStr}pp`, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
+      drawTabular(ctx, `${ppStr}pp`, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
     } else {
-      pvAnim.rFc.draw(ctx, fcStr.replace(/^\/\s*/, ""), `700 ${Math.round(26 * S)}px ${fontFam}`, 26 * S, px, baseY, -1, "#FAFCFF");
+      drawTabular(ctx, fcStr.replace(/^\/\s*/, ""), `700 ${Math.round(26 * S)}px ${fontFam}`, 26 * S, px, baseY, -1, "#FAFCFF");
     }
   }
 
-  // Clean UR ALONE above the Hit Error Bar!
   if (o.showUR) {
     const urTop = H - 72 * S - lift;
     ctx.textAlign = "center";
@@ -1151,7 +1267,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.fillStyle = "rgba(208,218,232,0.78)";
     ctx.font = `700 ${Math.round(11.5 * S)}px ${fontFam}`;
     ctx.fillText("UR", cx, urTop + 5 * S);
-    pvAnim.rUr.draw(ctx, urStr, `700 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, cx, urTop + 23 * S, 0, "#FAFCFF");
+    drawTabular(ctx, urStr, `700 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, cx, urTop + 23 * S, 0, "#FAFCFF");
   }
   ctx.restore();
 
@@ -1269,8 +1385,7 @@ function bindPreviewInteractions() {
     const onChange = () => {
       $("pvEngineImg").hidden = true;
       updateStaticIndicators();
-      syncAudioParams();
-      if (el.id === "optSkin" || el.id === "optFallbackSkin") {
+      if (el.id === "optSkin") {
         loadSkinSprites();
       } else {
         drawPreviewFrame();
@@ -1292,7 +1407,26 @@ function bindPreviewInteractions() {
     });
   });
 
-  // Rewind-style transport: Play/Pause, -5s/+5s, Speed, Audio Mute, Scrub & Hotkeys!
+  // Rewind-style transport: Play/Pause, -5s/+5s, Speed, Inline Preview Volume Slider, Mute, Scrub & Hotkeys!
+  try {
+    const savedV = Number(localStorage.getItem("ors.pvVol"));
+    if (Number.isFinite(savedV) && savedV >= 0 && savedV <= 100) {
+      pvVolume = savedV / 100;
+      $("pvVolSlider").value = String(savedV);
+      $("pvVolVal").textContent = `${savedV}%`;
+    }
+  } catch {}
+  $("pvVolSlider").addEventListener("input", () => {
+    const v = Number($("pvVolSlider").value);
+    pvVolume = v / 100;
+    pvMuted = v === 0;
+    $("icoVolOn").hidden = pvMuted;
+    $("icoVolOff").hidden = !pvMuted;
+    $("pvVolVal").textContent = `${v}%`;
+    try { localStorage.setItem("ors.pvVol", String(v)); } catch {}
+    syncAudioParams();
+  });
+
   $("btnPvPlay").addEventListener("click", togglePreviewPlayback);
   $("btnPvBack5").addEventListener("click", () => seekPreviewTo(pvCurMapMs - 5000));
   $("btnPvFwd5").addEventListener("click", () => seekPreviewTo(pvCurMapMs + 5000));
@@ -1440,7 +1574,6 @@ function collectOptions() {
     ignoreFails: $("optIgnoreFails").checked,
 
     skin: $("optSkin").value,
-    fallbackSkin: $("optFallbackSkin").value || "",
     bgDim: Number($("optBgDim").value),
     bgBlur: Number($("optBgBlur").value),
     bgParallax: $("optBgParallax").checked,
@@ -1504,7 +1637,6 @@ function applyPreset(p) {
   setChk("optIgnoreFails", p.ignoreFails);
 
   if (p.skin) setVal("optSkin", p.skin);
-  if (p.fallbackSkin !== undefined) setVal("optFallbackSkin", p.fallbackSkin);
   setVal("optBgDim", p.bgDim);
   setVal("optBgBlur", p.bgBlur);
   setChk("optBgParallax", Boolean(p.bgParallax));
@@ -1619,7 +1751,7 @@ function selectReplay(r) {
   loadReplayPreviewData(r);
 }
 
-function renderSkinSelect(preferredName, preferredFallback) {
+function renderSkinSelect(preferredName) {
   const q = $("skinSearch").value.trim().toLowerCase();
   const prev = preferredName || $("optSkin").value;
   const sel = $("optSkin");
@@ -1628,14 +1760,8 @@ function renderSkinSelect(preferredName, preferredFallback) {
     list.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join("");
 
   if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  else if ([...sel.options].some((o) => o.value === "rektygon editnov (fixed border v2)")) sel.value = "rektygon editnov (fixed border v2)";
   else if ([...sel.options].some((o) => o.value === "rektygon editnov")) sel.value = "rektygon editnov";
-
-  const fb = $("optFallbackSkin");
-  const prevFb = preferredFallback !== undefined ? preferredFallback : fb.value;
-  fb.innerHTML = `<option value="">Авто (${escapeHtml(defaultFallbackSkin)})</option>` +
-    allSkins.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join("");
-  if (prevFb && [...fb.options].some((o) => o.value === prevFb)) fb.value = prevFb;
-  else fb.value = "";
 }
 
 async function loadReplays(forceRefresh = false) {
@@ -1647,10 +1773,10 @@ async function loadReplays(forceRefresh = false) {
   if (!selectedReplay && allReplays.length) selectReplay(allReplays[0]);
 }
 
-async function loadSkins(preferredName, preferredFallback) {
+async function loadSkins(preferredName) {
   const res = await fetch("/api/skins").then((r) => r.json());
   allSkins = res.skins || [];
-  renderSkinSelect(preferredName, preferredFallback);
+  renderSkinSelect(preferredName);
   await loadSkinSprites();
 
   const skinNamesLower = new Set(allSkins.map((s) => s.name.toLowerCase()));
@@ -1957,7 +2083,6 @@ function connectSSE() {
 
   const info = await fetch("/api/info").then((r) => r.json());
   if (info.version) $("appVersion").textContent = `v${info.version}`;
-  if (info.defaultFallbackSkin) defaultFallbackSkin = info.defaultFallbackSkin;
   if (info.update) {
     applyUpdateState(info.update, false);
     if (info.update.justUpdated) {
@@ -1965,7 +2090,7 @@ function connectSSE() {
       showToast(`Обновлено до v${info.version}`, 4500);
     }
   }
-  await loadSkins(info.preset?.skin, info.preset?.fallbackSkin);
+  await loadSkins(info.preset?.skin);
   if (info.preset) applyPreset(info.preset);
   await loadReplays();
   if (info.status) setRenderUI(info.status);

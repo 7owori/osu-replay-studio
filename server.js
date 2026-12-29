@@ -4,7 +4,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { parseOsrHeader } = require("./lib/osr");
 const { RenderManager, resolvePaths, PROJECT_ROOT } = require("./lib/danser");
-const { getReplaySimulation, parseSkinIni, findSkinSprite, lookupBeatmapMetaMap, searchBeatmapMd5Set } = require("./lib/replay-sim");
+const { getReplaySimulation, parseSkinIni, findSkinSprite, findSkinAudio, lookupBeatmapMetaMap, searchBeatmapMd5Set } = require("./lib/replay-sim");
 const { AutoUpdater, GITHUB_REPO } = require("./lib/updater");
 const APP_VERSION = require("./package.json").version || "2.1.0";
 
@@ -238,7 +238,9 @@ function startServer(config = {}) {
     const skins = [];
     if (fs.existsSync(paths.osuSkinsDir)) {
       for (const entry of fs.readdirSync(paths.osuSkinsDir, { withFileTypes: true })) {
-        if (entry.isDirectory()) skins.push({ name: entry.name, source: "stable" });
+        if (entry.isDirectory() && !entry.name.startsWith("_osustudio_")) {
+          skins.push({ name: entry.name, source: "stable" });
+        }
       }
     }
     skins.sort((a, b) => a.name.localeCompare(b.name));
@@ -399,53 +401,64 @@ function startServer(config = {}) {
         return;
       }
 
-      // Real skin metadata & sprite endpoints for Rewind-style real-skin canvas preview
+      // Single-skin metadata, sprites & hitsounds for true Rewind-style preview
       if (req.method === "GET" && pathname === "/api/skin-info") {
         const skin = parsed.searchParams.get("skin") || "default";
-        const fb = parsed.searchParams.get("fallback") || paths.defaultFallbackSkin || "default";
-        const skinDir = path.join(paths.osuSkinsDir, skin);
-        const fbDir = path.join(paths.osuSkinsDir, fb);
+        const skinDir = skin !== "default" ? path.join(paths.osuSkinsDir, skin) : null;
         const ini = parseSkinIni(skinDir);
         const wanted = [
           "hitcircle", "hitcircleoverlay", "approachcircle", "cursor", "cursortrail",
-          "sliderb0", "sliderfollowcircle", "hit100", "hit50", "hit0",
+          "sliderb0", "sliderfollowcircle", "reversearrow", "followpoint",
+          "hit100", "hit50", "hit0", "scorebar-bg",
         ];
         const sprites = {};
-        for (const name of wanted) {
-          const p = findSkinSprite(skinDir, fbDir, name);
-          if (p) {
-            sprites[name] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&fallback=${encodeURIComponent(fb)}&name=${encodeURIComponent(name)}`;
+        if (skinDir) {
+          for (const name of wanted) {
+            const p = findSkinSprite(skinDir, null, name);
+            if (p) {
+              sprites[name] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&name=${encodeURIComponent(name)}`;
+            }
+          }
+          const prefix = (ini.hitCirclePrefix || "default").replace(/\\/g, "/");
+          for (let d = 0; d <= 9; d++) {
+            const base = `${prefix}-${d}`;
+            const p = findSkinSprite(skinDir, null, base) || findSkinSprite(skinDir, null, `default-${d}`);
+            if (p) {
+              const rel = path.relative(skinDir, p).replace(/\\/g, "/").replace(/@2x\.png$|\.png$/i, "");
+              sprites[`d${d}`] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&name=${encodeURIComponent(rel)}`;
+            }
           }
         }
-        // Load combo digits (default-0..9 or custom HitCirclePrefix)
-        const prefix = (ini.hitCirclePrefix || "default").replace(/\\/g, "/");
-        for (let d = 0; d <= 9; d++) {
-          const base = `${prefix}-${d}`;
-          const p = findSkinSprite(skinDir, fbDir, base) || findSkinSprite(skinDir, fbDir, `default-${d}`);
-          if (p) {
-            const actualName = path.basename(p).replace(/@2x\.png$|\.png$/i, "");
-            sprites[`d${d}`] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&fallback=${encodeURIComponent(fb)}&name=${encodeURIComponent(actualName)}`;
-          }
-        }
-        // Check scorebar-bg STRICTLY on selected skin (so skin border only shows if selected skin has one!)
-        const hasSkinBorder = Boolean(skin !== "default" && findSkinSprite(skinDir, null, "scorebar-bg"));
-        if (hasSkinBorder) {
-          sprites["scorebar-bg"] = `/api/skin-sprite?skin=${encodeURIComponent(skin)}&fallback=&name=scorebar-bg&strict=1`;
-        }
-        return sendJson(res, 200, { ...ini, hasSkinBorder, sprites });
+        const hasSkinBorder = Boolean(sprites["scorebar-bg"]);
+        const hasHitAudio = Boolean(skinDir && findSkinAudio(skinDir, ["normal-hitnormal", "soft-hitnormal", "drum-hitnormal"]));
+        const hasMissAudio = Boolean(skinDir && findSkinAudio(skinDir, ["combobreak"]));
+        return sendJson(res, 200, { ...ini, hasSkinBorder, hasHitAudio, hasMissAudio, sprites });
       }
 
       if (req.method === "GET" && pathname === "/api/skin-sprite") {
         const skin = parsed.searchParams.get("skin") || "default";
-        const fb = parsed.searchParams.get("fallback") || paths.defaultFallbackSkin || "default";
-        const strict = parsed.searchParams.get("strict") === "1";
         const name = (parsed.searchParams.get("name") || "").replace(/[^a-zA-Z0-9_/-]/g, "").replace(/\.\./g, "");
-        if (!name) { res.writeHead(400); res.end(); return; }
+        if (!name || skin === "default") { res.writeHead(404); res.end(); return; }
         const skinDir = path.join(paths.osuSkinsDir, skin);
-        const fbDir = strict ? null : path.join(paths.osuSkinsDir, fb);
-        const p = findSkinSprite(skinDir, fbDir, name);
+        const p = findSkinSprite(skinDir, null, name);
         if (!p || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
         res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "max-age=600" });
+        fs.createReadStream(p).pipe(res);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/skin-audio") {
+        const skin = parsed.searchParams.get("skin") || "default";
+        const kind = parsed.searchParams.get("kind") || "hit";
+        if (skin === "default") { res.writeHead(404); res.end(); return; }
+        const skinDir = path.join(paths.osuSkinsDir, skin);
+        const names = kind === "miss"
+          ? ["combobreak"]
+          : ["normal-hitnormal", "soft-hitnormal", "drum-hitnormal"];
+        const p = findSkinAudio(skinDir, names);
+        if (!p || !fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
+        const ext = path.extname(p).toLowerCase();
+        res.writeHead(200, { "Content-Type": MIME[ext] || "audio/ogg", "Cache-Control": "max-age=600" });
         fs.createReadStream(p).pipe(res);
         return;
       }

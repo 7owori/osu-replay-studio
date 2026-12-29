@@ -170,16 +170,16 @@ namespace OsuStudioOverlay
     }
 
     // 4x Supersampled Bicubic Text Cache:
-    // Renders every glyph/label at 4x resolution with FillMode.Winding + soft multi-tap shadow,
+    // Renders every glyph/label at 4x resolution with FillMode.Winding + soft shadow,
     // then downsamples 4x -> 1x with HighQualityBicubic for buttery Chromium-grade anti-aliasing!
     internal sealed class SmoothTextCache : IDisposable
     {
         public sealed class Sprite
         {
             public Bitmap Bmp;
-            public float CenterX; // Anchor center inside Bmp (1x px)
+            public float CenterX;
             public float CenterY;
-            public float InkW;    // Actual glyph ink width
+            public float InkW;
         }
 
         private const int SS = 4;
@@ -200,7 +200,6 @@ namespace OsuStudioOverlay
 
         private Sprite GetOrCreate(string text, FontStyle style, float pxSize, Color baseRgb, int shadowAlpha)
         {
-            // Quantize size to 0.25px so smooth animations reuse sprites cleanly without bloating RAM
             int szQ = (int)Math.Round(pxSize * 4f);
             float sz = Math.Max(6f, szQ / 4f);
             string key = string.Concat(text, "|", ((int)style).ToString(CultureInfo.InvariantCulture), "|",
@@ -208,7 +207,7 @@ namespace OsuStudioOverlay
 
             Sprite sp;
             if (_cache.TryGetValue(key, out sp)) return sp;
-            if (_cache.Count > 900) ClearOldest();
+            if (_cache.Count > 1100) ClearOldest();
 
             float hiSz = sz * SS;
             using (var gp = new GraphicsPath(FillMode.Winding))
@@ -224,7 +223,6 @@ namespace OsuStudioOverlay
                 }
 
                 float padHi = Math.Max(14f, hiSz * 0.22f);
-                // Align baseline consistently using font line-metrics so letters/digits never bob up and down!
                 float em = _ff.GetEmHeight(style);
                 float ascHi = hiSz * (_ff.GetCellAscent(style) / em);
                 float capMidHi = ascHi * 0.62f;
@@ -253,7 +251,6 @@ namespace OsuStudioOverlay
 
                     if (shadowAlpha > 4)
                     {
-                        // Soft 3-pass shadow at 4x resolution -> silky Gaussian-like halo after bicubic 4x->1x!
                         float dy = Math.Max(3.5f, hiSz * 0.065f);
                         float blur = Math.Max(2.2f, hiSz * 0.038f);
                         int aCore = (int)(shadowAlpha * 0.52f);
@@ -341,80 +338,8 @@ namespace OsuStudioOverlay
             }
         }
 
-        public float MeasureInkWidth(string text, FontStyle style, float pxSize, Color color, int shadowAlpha = 150)
-        {
-            if (string.IsNullOrEmpty(text)) return 0f;
-            return GetOrCreate(text, style, pxSize, color, shadowAlpha).InkW;
-        }
-
-        public void Dispose()
-        {
-            foreach (var kv in _cache) kv.Value.Bmp.Dispose();
-            _cache.Clear();
-            _sf.Dispose();
-        }
-    }
-
-    // Per-digit smooth vertical odometer slot roller backed by 4x supersampled SmoothTextCache!
-    internal sealed class OdometerRoller
-    {
-        private sealed class Slot
-        {
-            public char Prev;
-            public char Curr;
-            public double T = 1.0;
-            public int Dir = 1;
-        }
-
-        private readonly Dictionary<int, Slot> _slots = new Dictionary<int, Slot>();
-        private readonly double _animSec;
-        private bool _initialized = false;
-
-        public OdometerRoller(double animSec = 0.16)
-        {
-            _animSec = Math.Max(0.05, animSec);
-        }
-
-        public void Update(string text, double dtSec, int trendDir = 0)
-        {
-            if (string.IsNullOrEmpty(text)) return;
-            int len = text.Length;
-            for (int i = 0; i < len; i++)
-            {
-                int rIdx = len - 1 - i;
-                char ch = text[i];
-                Slot sl;
-                if (!_slots.TryGetValue(rIdx, out sl))
-                {
-                    sl = new Slot { Prev = ch, Curr = ch, T = 1.0, Dir = 1 };
-                    _slots[rIdx] = sl;
-                }
-                else if (sl.Curr != ch)
-                {
-                    if (!_initialized)
-                    {
-                        sl.Prev = ch; sl.Curr = ch; sl.T = 1.0;
-                    }
-                    else
-                    {
-                        sl.Prev = sl.Curr;
-                        sl.Curr = ch;
-                        sl.T = 0.0;
-                        if (trendDir != 0) sl.Dir = trendDir;
-                        else if (char.IsDigit(ch) && char.IsDigit(sl.Prev))
-                            sl.Dir = (ch > sl.Prev || (sl.Prev == '9' && ch == '0')) ? 1 : -1;
-                        else sl.Dir = 1;
-                    }
-                }
-                else if (sl.T < 1.0)
-                {
-                    sl.T = Math.Min(1.0, sl.T + dtSec / _animSec);
-                }
-            }
-            _initialized = true;
-        }
-
-        private static float CharAdvance(char ch, float pxSize)
+        // Crisp rock-steady tabular number renderer (ZERO vertical ghosting, ZERO horizontal jitter!)
+        public static float TabularAdvance(char ch, float pxSize)
         {
             if (ch == ' ') return pxSize * 0.28f;
             if (ch == '.' || ch == ',') return pxSize * 0.28f;
@@ -426,67 +351,34 @@ namespace OsuStudioOverlay
             return pxSize * 0.58f;
         }
 
-        public float MeasureWidth(string text, float pxSize)
+        public static float MeasureTabular(string text, float pxSize)
         {
             if (string.IsNullOrEmpty(text)) return 0f;
             float w = 0f;
-            for (int i = 0; i < text.Length; i++) w += CharAdvance(text[i], pxSize);
+            for (int i = 0; i < text.Length; i++) w += TabularAdvance(text[i], pxSize);
             return w;
         }
 
-        public void Draw(
-            Graphics g, SmoothTextCache tc, string text, FontStyle style, float pxSize,
-            float anchorX, float centerY, int align, Color color, int shadowAlpha = 150)
+        public void DrawTabular(Graphics g, string text, FontStyle style, float pxSize, float anchorX, float centerY, int align, Color color, int shadowAlpha = 150)
         {
             if (string.IsNullOrEmpty(text) || color.A < 4) return;
-            float totalW = MeasureWidth(text, pxSize);
+            float totalW = MeasureTabular(text, pxSize);
             float x = align < 0 ? anchorX : (align > 0 ? anchorX - totalW : anchorX - totalW * 0.5f);
-            float clipH = pxSize * 1.30f;
-            float topY = centerY - clipH * 0.5f;
-
-            var oldClip = g.Clip;
-            g.SetClip(new RectangleF(x - pxSize * 0.4f, topY, totalW + pxSize * 0.8f, clipH), CombineMode.Intersect);
-
-            int len = text.Length;
-            for (int i = 0; i < len; i++)
+            for (int i = 0; i < text.Length; i++)
             {
                 char ch = text[i];
-                float adv = CharAdvance(ch, pxSize);
-                int rIdx = len - 1 - i;
-                Slot sl;
-                _slots.TryGetValue(rIdx, out sl);
-
-                bool rolling = sl != null && sl.T < 0.999 && char.IsDigit(ch);
-                if (!rolling)
-                {
-                    if (ch != ' ')
-                        tc.Draw(g, ch.ToString(), style, pxSize, x + adv * 0.5f, centerY, 0, color, shadowAlpha);
-                }
-                else
-                {
-                    double inv = 1.0 - sl.T;
-                    float ease = (float)(1.0 - inv * inv * inv);
-                    float travel = pxSize * 0.78f;
-
-                    int oldA = (int)(color.A * Math.Pow(1f - ease, 1.35));
-                    if (oldA > 6 && sl.Prev != ' ')
-                    {
-                        float oldOff = -sl.Dir * ease * travel;
-                        tc.Draw(g, sl.Prev.ToString(), style, pxSize, x + adv * 0.5f, centerY + oldOff, 0,
-                            Color.FromArgb(oldA, color.R, color.G, color.B), shadowAlpha);
-                    }
-
-                    int newA = (int)(color.A * ease);
-                    if (newA > 6)
-                    {
-                        float newOff = sl.Dir * (1f - ease) * travel;
-                        tc.Draw(g, ch.ToString(), style, pxSize, x + adv * 0.5f, centerY + newOff, 0,
-                            Color.FromArgb(newA, color.R, color.G, color.B), shadowAlpha);
-                    }
-                }
+                float adv = TabularAdvance(ch, pxSize);
+                if (ch != ' ')
+                    Draw(g, ch.ToString(), style, pxSize, x + adv * 0.5f, centerY, 0, color, shadowAlpha);
                 x += adv;
             }
-            g.Clip = oldClip;
+        }
+
+        public void Dispose()
+        {
+            foreach (var kv in _cache) kv.Value.Bmp.Dispose();
+            _cache.Clear();
+            _sf.Dispose();
         }
     }
 
@@ -512,7 +404,7 @@ namespace OsuStudioOverlay
         private readonly RectangleF _strainPlotRect;
         private readonly double _keyCountStartMs;
 
-        // Smooth animated state across frames (60/120fps)
+        // Smooth animated state across frames (clean numeric interpolation, zero ghosting!)
         private bool _hasState = false;
         private double _dispHp = 1.0;
         private double _dispScore = 0.0;
@@ -525,16 +417,6 @@ namespace OsuStudioOverlay
         private double _dispBpm2 = 0.0;
         private int _lastCombo = 0;
         private double _comboPunch = 0.0;
-
-        // Per-digit odometer rollers
-        private readonly OdometerRoller _rollScore = new OdometerRoller(0.11);
-        private readonly OdometerRoller _rollAcc   = new OdometerRoller(0.16);
-        private readonly OdometerRoller _rollCombo = new OdometerRoller(0.13);
-        private readonly OdometerRoller _rollUr    = new OdometerRoller(0.18);
-        private readonly OdometerRoller _rollPp    = new OdometerRoller(0.18);
-        private readonly OdometerRoller _rollFcPp  = new OdometerRoller(0.20);
-        private readonly OdometerRoller _rollK1    = new OdometerRoller(0.11);
-        private readonly OdometerRoller _rollK2    = new OdometerRoller(0.11);
 
         public MinimalGhostRenderer(OverlayConfig cfg)
         {
@@ -564,7 +446,6 @@ namespace OsuStudioOverlay
             _tc = new SmoothTextCache(_ff);
             _keyCountStartMs = Math.Max(0.0, _c.mapStart - 250.0);
 
-            // Optional skin border (scorebar-bg.png) pre-scaled once with HighQualityBicubic
             if (!string.IsNullOrWhiteSpace(cfg.skinBorderPath) && File.Exists(cfg.skinBorderPath))
             {
                 try
@@ -584,8 +465,7 @@ namespace OsuStudioOverlay
                 catch { _skinBorderBmp = null; }
             }
 
-            // Borderless floating strain graph (top-left, clear of HP bar and playfield)
-            _strainPlotRect = new RectangleF(24f * _s, 86f * _s, 260f * _s, 92f * _s);
+            _strainPlotRect = new RectangleF(24f * _s, 72f * _s, 260f * _s, 92f * _s);
             if (_c.showStrainGraph && _c.aimStrains != null && _c.aimStrains.Length > 1)
             {
                 _strainLit = BakeStrainBitmap((int)Math.Ceiling(_strainPlotRect.Width), (int)Math.Ceiling(_strainPlotRect.Height), true);
@@ -687,8 +567,6 @@ namespace OsuStudioOverlay
             }
             if (last < 0) return 0;
 
-            // Count only gameplay taps (ignoring pre-intro warmup spam!)
-            int firstGp = 0;
             int l0 = 0, h0 = last;
             while (l0 <= h0)
             {
@@ -696,13 +574,12 @@ namespace OsuStudioOverlay
                 if (evs[m].s < _keyCountStartMs) l0 = m + 1;
                 else h0 = m - 1;
             }
-            firstGp = l0;
+            int firstGp = l0;
             count = Math.Max(0, last - firstGp + 1);
 
             if (evs[last].e >= mapMs) held = true;
 
             double clockRate = _c.clockRate > 0 ? _c.clockRate : 1.0;
-            // Cleanly fade out BPM within 680ms of last tap so breaks stay spotless
             if ((mapMs - evs[last].s) / clockRate > 680) return 0;
 
             int first = last;
@@ -726,7 +603,7 @@ namespace OsuStudioOverlay
 
         public void RenderFrame(double mapMs, double dtSec, ref int hitHint, Stream outputStream)
         {
-            // Smoothly hide ENTIRE HUD (including skin border!) as gameplay transitions to Results Screen
+            // Smoothly hide ENTIRE HUD (including skin border!) before Results Screen
             double hudAlpha = 1.0;
             if (_c.fadeOnResults && _c.mapEnd > 0)
             {
@@ -770,12 +647,12 @@ namespace OsuStudioOverlay
             }
             else
             {
-                _dispHp    = Smooth(_dispHp, tHp, dtSec, 9.0);
-                _dispScore = Smooth(_dispScore, tScore, dtSec, 15.0);
-                _dispAcc   = Smooth(_dispAcc, tAcc, dtSec, 11.0);
-                _dispUr    = Smooth(_dispUr, tUr, dtSec, 8.0);
-                _dispPp    = Smooth(_dispPp, tPp, dtSec, 10.0);
-                _dispFcPp  = Smooth(_dispFcPp, tFcPp, dtSec, 9.0);
+                _dispHp    = Smooth(_dispHp, tHp, dtSec, 10.0);
+                _dispScore = Smooth(_dispScore, tScore, dtSec, 18.0);
+                _dispAcc   = Smooth(_dispAcc, tAcc, dtSec, 14.0);
+                _dispUr    = Smooth(_dispUr, tUr, dtSec, 10.0);
+                _dispPp    = Smooth(_dispPp, tPp, dtSec, 12.0);
+                _dispFcPp  = Smooth(_dispFcPp, tFcPp, dtSec, 10.0);
 
                 // Combo punch ONLY on multiples of 100 (100x, 200x, 300x...)!
                 if (tCombo >= 100 && (tCombo / 100) > (_lastCombo / 100))
@@ -795,13 +672,6 @@ namespace OsuStudioOverlay
             string ppStr    = Math.Round(_dispPp).ToString(CultureInfo.InvariantCulture);
             string fcStr    = "/ " + Math.Round(_dispFcPp).ToString(CultureInfo.InvariantCulture) + "pp";
 
-            _rollScore.Update(scoreStr, dtSec, tScore >= _dispScore ? 1 : -1);
-            _rollAcc.Update(accStr, dtSec, tAcc >= _dispAcc ? 1 : -1);
-            _rollCombo.Update(comboStr, dtSec, 1);
-            _rollUr.Update(urStr, dtSec, tUr >= _dispUr ? 1 : -1);
-            _rollPp.Update(ppStr, dtSec, tPp >= _dispPp ? 1 : -1);
-            _rollFcPp.Update(fcStr, dtSec, tFcPp >= _dispFcPp ? 1 : -1);
-
             double mapSpan = Math.Max(1.0, _c.mapEnd - _c.mapStart);
             double progress = Math.Max(0.0, Math.Min(1.0, (mapMs - _c.mapStart) / mapSpan));
 
@@ -812,30 +682,24 @@ namespace OsuStudioOverlay
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.Transparent);
 
-                // 0. Optional Skin Playfield Border (scorebar-bg.png) drawn cleanly behind HUD
                 if (_skinBorderBmp != null)
                     g.DrawImageUnscaled(_skinBorderBmp, 0, 0);
 
-                // 1. Top HP & Progress Bar + Telemetry (border-safe vertical offset!)
-                if (_c.showHpBar)
-                    DrawHpAndProgressBar(g, _dispHp, progress);
-
-                if (_c.showTopBar)
+                if (_c.showTopBar || _c.showScore)
                     DrawMinimalTopBar(g, GetBpmAt(mapMs), scoreStr, accStr, grade);
 
-                // 2. Top-Left Borderless Strain Graph
+                if (_c.showHpBar)
+                    DrawArgonHpBar(g, _dispHp);
+
                 if (_c.showStrainGraph && _strainLit != null)
                     DrawMinimalStrainGraph(g, progress);
 
-                // 3. Dedicated Hit Counter Row (100 / 50 / MISS / SB) cleanly separate from UR!
                 if (_c.showHitCounter)
                     DrawHitCounterRow(g, n100, n50, nMiss, nSb);
 
-                // 4. Right Key Visualizer + Live BPM
                 if (_c.showKeyOverlay)
                     DrawMinimalKeys(g, mapMs, dtSec);
 
-                // 5. Bottom Bar (Combo + UR-only + Transparent Hit Error Bar + PP / FC PP)
                 if (_c.showCombo || _c.showHitError || _c.showUR || _c.showPP || _c.showFcPP)
                     DrawMinimalBottomBar(g, mapMs, dtSec, hitHint, comboStr, urStr, ppStr, fcStr);
             }
@@ -855,7 +719,6 @@ namespace OsuStudioOverlay
                 _canvas.UnlockBits(data);
             }
 
-            // Apply smooth Results Screen fade-out to premultiplied BGRA buffer
             if (hudAlpha < 0.999)
             {
                 int scale = (int)Math.Round(hudAlpha * 256.0);
@@ -869,85 +732,93 @@ namespace OsuStudioOverlay
             outputStream.Write(_rowBuf, 0, _rowBuf.Length);
         }
 
-        // Clearly visible sleek HP (left) & Progress (right) pill rail at top edge
-        private void DrawHpAndProgressBar(Graphics g, double hp, double progress)
+        // Sleek compact centered osu!lazer Argon-style HP bar (contracts cleanly from center, color shifts smoothly!)
+        private void DrawArgonHpBar(Graphics g, double hp)
         {
-            float padX = 24f * _s;
-            float railY = 8f * _s;
-            float railH = 6.5f * _s;
-            float totalW = _w - padX * 2f;
-            float halfW = totalW * 0.5f;
-            float midX = _w * 0.5f;
+            float cx = _w * 0.5f;
+            float barW = 340f * _s;
+            float barH = 5f * _s;
+            float topCy = _c.hasPlayfieldBorder ? 62f * _s : 30f * _s;
+            float barY = (_c.showTopBar || _c.showScore) ? (topCy + 20f * _s) : (topCy - 2f * _s);
+            float bx = cx - barW * 0.5f;
 
-            // Dark crisp track so HP bar is clearly visible on ANY beatmap background
-            using (var track = DrawUtil.Capsule(new RectangleF(padX, railY, totalW, railH)))
-            using (var trBg = new SolidBrush(Color.FromArgb(148, 8, 10, 14)))
-            using (var trPen = new Pen(Color.FromArgb(62, 255, 255, 255), 1.0f * _s))
+            float hpCl = (float)Math.Max(0.0, Math.Min(1.0, hp));
+            Color colMid, colEdge;
+            if (hpCl < 0.25f)
             {
-                g.FillPath(trBg, track);
-                g.DrawPath(trPen, track);
+                colMid = Color.FromArgb(255, 255, 132, 128);
+                colEdge = Color.FromArgb(235, 238, 72, 68);
+            }
+            else if (hpCl < 0.55f)
+            {
+                colMid = Color.FromArgb(255, 255, 232, 148);
+                colEdge = Color.FromArgb(235, 240, 184, 62);
+            }
+            else
+            {
+                colMid = Color.FromArgb(255, 232, 252, 240);
+                colEdge = Color.FromArgb(230, 118, 232, 162);
+            }
 
+            using (var track = DrawUtil.Capsule(new RectangleF(bx, barY, barW, barH)))
+            using (var bgBr = new SolidBrush(Color.FromArgb(132, 8, 10, 14)))
+            using (var rimPen = new Pen(Color.FromArgb(46, 255, 255, 255), 1f * _s))
+            {
+                g.FillPath(bgBr, track);
+                float fillW = Math.Max(barH, barW * hpCl);
+                float fx = cx - fillW * 0.5f;
                 var oldClip = g.Clip;
                 g.SetClip(track, CombineMode.Intersect);
-
-                // Left half: HP (grows left -> center)
-                float hpClamped = (float)Math.Max(0.0, Math.Min(1.0, hp));
-                float hpW = Math.Max(4f * _s, halfW * hpClamped);
-                Color hpColEnd = hpClamped < 0.25f ? Color.FromArgb(255, 248, 112, 106) : Color.FromArgb(255, 246, 250, 255);
-                Color hpColStart = hpClamped < 0.25f ? Color.FromArgb(170, 224, 72, 68) : Color.FromArgb(145, 172, 206, 255);
-                using (var hpBr = new LinearGradientBrush(new RectangleF(padX, railY, halfW, railH), hpColStart, hpColEnd, LinearGradientMode.Horizontal))
-                    g.FillRectangle(hpBr, padX, railY, hpW, railH);
-
-                // Right half: Map progress (grows right -> center)
-                float prW = Math.Max(3f * _s, halfW * (float)progress);
-                using (var prBr = new LinearGradientBrush(new RectangleF(midX, railY, halfW, railH),
-                    Color.FromArgb(245, 240, 246, 255), Color.FromArgb(130, 178, 206, 248), LinearGradientMode.Horizontal))
+                using (var fillPath = DrawUtil.Capsule(new RectangleF(fx, barY, fillW, barH)))
+                using (var br = new LinearGradientBrush(new RectangleF(fx, barY, fillW, barH), colEdge, colMid, LinearGradientMode.Horizontal))
                 {
-                    g.FillRectangle(prBr, padX + totalW - prW, railY, prW, railH);
+                    var blend = new ColorBlend(3)
+                    {
+                        Colors = new[] { colEdge, colMid, colEdge },
+                        Positions = new[] { 0f, 0.5f, 1f }
+                    };
+                    br.InterpolationColors = blend;
+                    g.FillPath(br, fillPath);
                 }
-
-                // Subtle center divider tick
-                using (var midBr = new SolidBrush(Color.FromArgb(170, 255, 255, 255)))
-                    g.FillRectangle(midBr, midX - 1f * _s, railY, 2f * _s, railH);
-
                 g.Clip = oldClip;
+                g.DrawPath(rimPen, track);
             }
         }
 
-        // 1. Minimal Ghost Top Telemetry (border-safe Y so border lines NEVER slice through text!)
+        // 1. Minimal Ghost Top Telemetry (border-safe Y, crisp tabular counting with zero ghosting!)
         private void DrawMinimalTopBar(Graphics g, double bpm, string scoreStr, string accStr, string grade)
         {
             float cx = _w / 2f;
             float leftEdge = cx - 410f * _s;
             float rightEdge = cx + 410f * _s;
-            // Clear both playfield border (~26px) and rektygon skin border (~46px) when a border is active!
-            float cy = _c.hasPlayfieldBorder ? 62f * _s : 34f * _s;
+            float cy = _c.hasPlayfieldBorder ? 62f * _s : 30f * _s;
 
-            // Left: Star + SR + BPM
-            using (var sp = DrawUtil.StarPath(leftEdge + 9f * _s, cy, 8.8f * _s, 3.8f * _s))
-            using (var sSh = new SolidBrush(Color.FromArgb(140, 0, 0, 0)))
-            using (var sBr = new SolidBrush(Color.FromArgb(250, 248, 250, 255)))
+            if (_c.showTopBar)
             {
-                g.TranslateTransform(0, 1.3f * _s); g.FillPath(sSh, sp); g.TranslateTransform(0, -1.3f * _s);
-                g.FillPath(sBr, sp);
+                using (var sp = DrawUtil.StarPath(leftEdge + 9f * _s, cy, 8.8f * _s, 3.8f * _s))
+                using (var sSh = new SolidBrush(Color.FromArgb(140, 0, 0, 0)))
+                using (var sBr = new SolidBrush(Color.FromArgb(250, 248, 250, 255)))
+                {
+                    g.TranslateTransform(0, 1.3f * _s); g.FillPath(sSh, sp); g.TranslateTransform(0, -1.3f * _s);
+                    g.FillPath(sBr, sp);
+                }
+
+                _tc.Draw(g, _c.stars.ToString("0.00", CultureInfo.InvariantCulture), FontStyle.Bold, 22f * _s,
+                    leftEdge + 24f * _s, cy, -1, Color.FromArgb(252, 248, 250, 255), 160);
+
+                _tc.Draw(g, Math.Round(bpm).ToString(CultureInfo.InvariantCulture) + " bpm", FontStyle.Regular, 19.5f * _s,
+                    leftEdge + 100f * _s, cy, -1, Color.FromArgb(220, 232, 238, 248), 150);
             }
 
-            _tc.Draw(g, _c.stars.ToString("0.00", CultureInfo.InvariantCulture), FontStyle.Bold, 22f * _s,
-                leftEdge + 24f * _s, cy, -1, Color.FromArgb(252, 248, 250, 255), 160);
-
-            _tc.Draw(g, Math.Round(bpm).ToString(CultureInfo.InvariantCulture) + " bpm", FontStyle.Regular, 19.5f * _s,
-                leftEdge + 100f * _s, cy, -1, Color.FromArgb(220, 232, 238, 248), 150);
-
-            // Right: Smoothly Rolling Score + Accuracy + Grade
             if (_c.showScore)
             {
                 _tc.Draw(g, grade, FontStyle.Bold, 24f * _s, rightEdge - 14f * _s, cy, 0, DrawUtil.GradeColor(grade), 160);
 
                 float accRight = rightEdge - 42f * _s;
-                _rollAcc.Draw(g, _tc, accStr, FontStyle.Regular, 20f * _s, accRight, cy, 1, Color.FromArgb(236, 236, 242, 250), 150);
+                _tc.DrawTabular(g, accStr, FontStyle.Regular, 20f * _s, accRight, cy, 1, Color.FromArgb(236, 236, 242, 250), 150);
 
-                float scoreRight = accRight - _rollAcc.MeasureWidth(accStr, 20f * _s) - 24f * _s;
-                _rollScore.Draw(g, _tc, scoreStr, FontStyle.Bold, 23f * _s, scoreRight, cy, 1, Color.FromArgb(252, 250, 252, 255), 160);
+                float scoreRight = accRight - SmoothTextCache.MeasureTabular(accStr, 20f * _s) - 24f * _s;
+                _tc.DrawTabular(g, scoreStr, FontStyle.Bold, 23f * _s, scoreRight, cy, 1, Color.FromArgb(252, 250, 252, 255), 160);
             }
         }
 
@@ -983,11 +854,11 @@ namespace OsuStudioOverlay
             _tc.Draw(g, text, FontStyle.Regular, 13f * _s, x + 19f * _s, cy, -1, Color.FromArgb(224, 228, 234, 244), 130);
         }
 
-        // 3. Dedicated Hit Counter Block (100 / 50 / MISS / SB) — cleanly separate from UR!
+        // 3. Dedicated Hit Counter Block (100 / 50 / MISS / SB)
         private void DrawHitCounterRow(Graphics g, int n100, int n50, int nMiss, int nSb)
         {
             float startX = 26f * _s;
-            float baseY = (_c.showStrainGraph && _strainLit != null) ? (_strainPlotRect.Bottom + 44f * _s) : 96f * _s;
+            float baseY = (_c.showStrainGraph && _strainLit != null) ? (_strainPlotRect.Bottom + 44f * _s) : 84f * _s;
             float colW = 64f * _s;
 
             DrawStatColumn(g, startX + colW * 0f, baseY, "100",  n100,  Color.FromArgb(255, 110, 232, 136));
@@ -1007,11 +878,11 @@ namespace OsuStudioOverlay
             _tc.Draw(g, lbl, FontStyle.Bold, 11.5f * _s, x + 9f * _s, topY + 4.5f * _s, -1,
                 Color.FromArgb(lblA, accent.R, accent.G, accent.B), 135);
 
-            _tc.Draw(g, val.ToString(CultureInfo.InvariantCulture), FontStyle.Bold, 20f * _s, x, topY + 24f * _s, -1,
+            _tc.DrawTabular(g, val.ToString(CultureInfo.InvariantCulture), FontStyle.Bold, 20f * _s, x, topY + 24f * _s, -1,
                 Color.FromArgb(valA, 248, 250, 255), 150);
         }
 
-        // 4. Snappy Exact-Sync Right Key Visualizer + Live BPM + Rolling Key Counters
+        // 4. Snappy Exact-Sync Right Key Visualizer + Live BPM
         private void DrawMinimalKeys(Graphics g, double mapMs, double dtSec)
         {
             float laneW = 248f * _s;
@@ -1021,11 +892,11 @@ namespace OsuStudioOverlay
             float laneX = rightEdge - laneW;
             float topY = _h * 0.45f;
 
-            DrawKeyLane(g, _c.k1Events, mapMs, dtSec, ref _dispBpm1, _rollK1, laneX, topY, laneW, laneH, "k1");
-            DrawKeyLane(g, _c.k2Events, mapMs, dtSec, ref _dispBpm2, _rollK2, laneX, topY + laneH + gap, laneW, laneH, "k2");
+            DrawKeyLane(g, _c.k1Events, mapMs, dtSec, ref _dispBpm1, laneX, topY, laneW, laneH, "k1");
+            DrawKeyLane(g, _c.k2Events, mapMs, dtSec, ref _dispBpm2, laneX, topY + laneH + gap, laneW, laneH, "k2");
         }
 
-        private void DrawKeyLane(Graphics g, KeyEvent[] evs, double mapMs, double dtSec, ref double dispBpm, OdometerRoller roller, float x, float y, float w, float h, string label)
+        private void DrawKeyLane(Graphics g, KeyEvent[] evs, double mapMs, double dtSec, ref double dispBpm, float x, float y, float w, float h, string label)
         {
             int count;
             bool held;
@@ -1033,10 +904,7 @@ namespace OsuStudioOverlay
             dispBpm = rawBpm >= 25 ? Smooth(dispBpm < 25 ? rawBpm : dispBpm, rawBpm, dtSec, 9.5) : Smooth(dispBpm, 0, dtSec, 8.5);
 
             string cntStr = count.ToString(CultureInfo.InvariantCulture);
-            roller.Update(cntStr, dtSec, 1);
-
             double clockRate = _c.clockRate > 0 ? _c.clockRate : 1.0;
-            // Snappy 1050ms window so fast bursts separate cleanly!
             double windowMapMs = 1050.0 * clockRate;
 
             if (evs != null && evs.Length > 0)
@@ -1095,57 +963,52 @@ namespace OsuStudioOverlay
             }
 
             float txtX = barX + barW + 10f * _s;
-            roller.Draw(g, _tc, cntStr, FontStyle.Bold, 15.5f * _s, txtX, y + 11.5f * _s, -1, Color.FromArgb(250, 246, 248, 252), 135);
+            _tc.DrawTabular(g, cntStr, FontStyle.Bold, 15.5f * _s, txtX, y + 11.5f * _s, -1, Color.FromArgb(250, 246, 248, 252), 135);
             _tc.Draw(g, label, FontStyle.Regular, 13.5f * _s, txtX, y + 28f * _s, -1, Color.FromArgb(205, 200, 208, 220), 115);
         }
 
-        // 5. Minimal Ghost Bottom Bar: Border-safe Combo (100x-only bounce) + Clean UR-only + Transparent Hit Error Bar + Dynamic PP / FC PP
+        // 5. Minimal Ghost Bottom Bar: Border-safe Combo (100x-only pop) + Clean UR + Transparent Hit Error Bar + Official rosu-pp PP / FC PP
         private void DrawMinimalBottomBar(
             Graphics g, double mapMs, double dtSec, int hitIdx,
             string comboStr, string urStr, string ppStr, string fcStr)
         {
             float cx = _w / 2f;
-            // Lift cleanly above bottom border line when playfield or skin border is enabled!
             float lift = _c.hasPlayfieldBorder ? 26f * _s : 0f;
             float baseY = _h - 36f * _s - lift;
 
-            // Left: Pure Floating Rolling Combo (pops ONLY on 100x, 200x, 300x...)
             if (_c.showCombo)
             {
                 float punchScale = 1f + (float)(_comboPunch * 0.14);
                 float comboSize = 30f * _s * punchScale;
-                _rollCombo.Draw(g, _tc, comboStr, FontStyle.Bold, comboSize, cx - 188f * _s, baseY, 1, Color.FromArgb(252, 250, 252, 255), 170);
+                _tc.DrawTabular(g, comboStr, FontStyle.Bold, comboSize, cx - 188f * _s, baseY, 1, Color.FromArgb(252, 250, 252, 255), 170);
             }
 
-            // Right: Pure Floating Rolling PP + Dynamic Rolling FC PP
             if (_c.showPP || _c.showFcPP)
             {
                 float px = cx + 188f * _s;
                 if (_c.showPP && _c.showFcPP)
                 {
-                    _rollPp.Draw(g, _tc, ppStr, FontStyle.Bold, 28f * _s, px, baseY, -1, Color.FromArgb(252, 250, 252, 255), 170);
-                    float ppW = _rollPp.MeasureWidth(ppStr, 28f * _s);
-                    _rollFcPp.Draw(g, _tc, fcStr, FontStyle.Regular, 18.5f * _s, px + ppW + 7f * _s, baseY + 3f * _s, -1, Color.FromArgb(196, 212, 220, 234), 150);
+                    _tc.DrawTabular(g, ppStr, FontStyle.Bold, 28f * _s, px, baseY, -1, Color.FromArgb(252, 250, 252, 255), 170);
+                    float ppW = SmoothTextCache.MeasureTabular(ppStr, 28f * _s);
+                    _tc.DrawTabular(g, fcStr, FontStyle.Regular, 18.5f * _s, px + ppW + 7f * _s, baseY + 3f * _s, -1, Color.FromArgb(196, 212, 220, 234), 150);
                 }
                 else if (_c.showPP)
                 {
-                    _rollPp.Draw(g, _tc, ppStr + "pp", FontStyle.Bold, 28f * _s, px, baseY, -1, Color.FromArgb(252, 250, 252, 255), 170);
+                    _tc.DrawTabular(g, ppStr + "pp", FontStyle.Bold, 28f * _s, px, baseY, -1, Color.FromArgb(252, 250, 252, 255), 170);
                 }
                 else
                 {
-                    _rollFcPp.Draw(g, _tc, fcStr.TrimStart('/', ' '), FontStyle.Bold, 26f * _s, px, baseY, -1, Color.FromArgb(252, 250, 252, 255), 170);
+                    _tc.DrawTabular(g, fcStr.TrimStart('/', ' '), FontStyle.Bold, 26f * _s, px, baseY, -1, Color.FromArgb(252, 250, 252, 255), 170);
                 }
             }
 
-            // Center: Clean UR ALONE above the Hit Error Bar (Miss/100/50/SB are in their own dedicated row!)
             if (_c.showUR)
             {
                 float urTop = _h - 72f * _s - lift;
                 _tc.Draw(g, "UR", FontStyle.Bold, 11.5f * _s, cx, urTop + 5f * _s, 0, Color.FromArgb(200, 208, 218, 232), 145);
-                _rollUr.Draw(g, _tc, urStr, FontStyle.Bold, 19.5f * _s, cx, urTop + 23f * _s, 0, Color.FromArgb(252, 250, 252, 255), 155);
+                _tc.DrawTabular(g, urStr, FontStyle.Bold, 19.5f * _s, cx, urTop + 23f * _s, 0, Color.FromArgb(252, 250, 252, 255), 155);
             }
 
-            // Center: Slim 100% Transparent-Background Hit Error Bar + Smooth Gliding Mean Triangle
             if (_c.showHitError)
             {
                 float barW = 300f * _s;
