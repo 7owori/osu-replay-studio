@@ -140,17 +140,18 @@ function modBadgesHtml(mods) {
 // ============================================================
 const ZONES_CPOL = {
   full:       { left: "0.5%", top: "0.5%", width: "99%",  height: "99%",  label: "Весь экран" },
-  playfield:  { left: "16%",  top: "5%",   width: "68%",  height: "89%",  label: "Игровое поле / Рамка" },
-  topBar:     { left: "27%",  top: "1%",   width: "46%",  height: "6.5%", label: "Верхняя панель (★ / BPM / счёт)" },
-  hpBar:      { left: "40.5%",top: "6.2%", width: "19%",  height: "2.4%", label: "Полоса HP" },
-  strain:     { left: "0.8%", top: "6.2%", width: "14.8%",height: "12.5%",label: "График (aim / speed / reading)" },
-  hitCounter: { left: "0.8%", top: "19.2%",width: "14.5%",height: "5.2%", label: "Счётчик 100 / 50 / Miss / SB" },
+  playfield:  { left: "16%",  top: "5%",   width: "68%",  height: "89%",  label: "Игровое поле / Рамка скина" },
+  topBar:     { left: "27%",  top: "0.8%", width: "46%",  height: "4.8%", label: "Верхняя панель (★ / BPM / счёт)" },
+  hpBar:      { left: "0.8%", top: "1.4%", width: "14.8%",height: "2.4%", label: "Полоса HP (ч/б в углу)" },
+  strain:     { left: "0.8%", top: "4.0%", width: "14.8%",height: "11.5%",label: "График (aim / speed / reading)" },
+  hitCounter: { left: "0.8%", top: "16.5%",width: "14.5%",height: "5.2%", label: "Счётчик 100 / 50 / Miss / SB" },
+  records:    { left: "0.8%", top: "24%",  width: "13.2%",height: "22%",  label: "Локальные рекорды карты" },
   mods:       { left: "92%",  top: "13%",  width: "7%",   height: "11%",  label: "Иконки модов (без Lazer)" },
   keys:       { left: "81%",  top: "43.5%",width: "18%",  height: "11%",  label: "Клавиши K1/K2 + BPM" },
-  combo:      { left: "34%",  top: "91.5%",width: "7%",   height: "6%",   label: "Комбо (подпрыгивает на 100x)" },
-  ur:         { left: "47%",  top: "89.5%",width: "6%",   height: "4.5%", label: "Unstable Rate (UR)" },
-  hitError:   { left: "41.5%",top: "93.8%",width: "17%",  height: "3.8%", label: "Шкала точности (прозрачная)" },
-  pp:         { left: "59.5%",top: "91.5%",width: "11.5%",height: "6%",   label: "PP / динамический FC PP" },
+  combo:      { left: "34%",  top: "93.5%",width: "7%",   height: "5.5%", label: "Комбо (прыжок на 100x)" },
+  ur:         { left: "47%",  top: "91.8%",width: "6%",   height: "4.5%", label: "Unstable Rate (UR)" },
+  hitError:   { left: "41.5%",top: "95.8%",width: "17%",  height: "3.5%", label: "Шкала точности" },
+  pp:         { left: "59.5%",top: "93.5%",width: "11.5%",height: "5.5%", label: "PP (+ FC PP после мисса)" },
   aimError:   { left: "86%",  top: "74%",  width: "13%",  height: "22%",  label: "Aim Error Meter" },
 };
 
@@ -160,6 +161,7 @@ const ZONES_CLASSIC = {
   topBar:     { left: "75%",  top: "0.5%", width: "24%",  height: "14%",  label: "Счёт, точность" },
   hpBar:      { left: "0.5%", top: "0.5%", width: "42%",  height: "7%",   label: "Полоса HP" },
   strain:     { left: "0.5%", top: "30%",  width: "14%",  height: "13%",  label: "График сложности" },
+  records:    { left: "0.5%", top: "42%",  width: "16%",  height: "24%",  label: "Локальные рекорды" },
   mods:       { left: "84%",  top: "14%",  width: "15%",  height: "13%",  label: "Иконки модов" },
   keys:       { left: "86%",  top: "38%",  width: "13.5%",height: "28%",  label: "Клавиши K1/K2 + BPM" },
   combo:      { left: "0.5%", top: "84%",  width: "15%",  height: "15%",  label: "Комбо" },
@@ -347,6 +349,27 @@ async function loadReplayPreviewData(replay) {
     $("pvDot").classList.remove("busy");
     resetPvAnim();
     drawPreviewFrame();
+
+    // Background exact 2026-07-06 osu.ppy.sh Stars & PP calibration (cached after first probe!)
+    if (!data.meta?.exactCalibrated) {
+      const targetPath = replay.filePath;
+      fetch(`/api/replay-exact-pp?path=${encodeURIComponent(targetPath)}`)
+        .then((r) => r.json())
+        .then((exact) => {
+          if (!exact || !selectedReplay || selectedReplay.filePath !== targetPath || !simData) return;
+          if (exact.stars) simData.meta.stars = Number(exact.stars.toFixed(2));
+          if (exact.ssPp && simData.meta.fcFullPP > 0) {
+            const sc = exact.ssPp / simData.meta.fcFullPP;
+            simData.meta.fcFullPP = Math.round(exact.ssPp);
+            for (const hr of simData.hitResults || []) {
+              hr.pp = Math.round(hr.pp * sc);
+              hr.fcPp = Math.round(hr.fcPp * sc);
+            }
+          }
+          drawPreviewFrame();
+        })
+        .catch(() => {});
+    }
   } catch {
     $("pvDot").classList.remove("busy");
     $("pvPlaceholderText").textContent = "Не удалось прочитать реплей";
@@ -527,11 +550,6 @@ function drawPreviewFrame() {
   const hasSkinBorderDrawn = Boolean(o.showSkinBorder && skinImages["scorebar-bg"]);
   if (hasSkinBorderDrawn) {
     ctx.drawImage(skinImages["scorebar-bg"], 0, 0, W, H);
-  }
-  if (o.showPlayfieldBorder) {
-    ctx.strokeStyle = "rgba(255,255,255,0.45)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(pfX - 8, pfY - 8, pfW + 16, pfH + 16);
   }
 
   function evalSliderPos(pts, slides, u) {
@@ -927,10 +945,9 @@ function drawPreviewFrame() {
     }
   }
 
-  const hasBorder = Boolean(o.showPlayfieldBorder || hasSkinBorderDrawn);
   if (hudStyle === "cpol") {
     drawCpolHudCanvas(ctx, W, H, S, o, {
-      mapMs, clockRate, progress, curBpm, stars: meta.stars, hasBorder,
+      mapMs, clockRate, progress, curBpm, stars: meta.stars,
       hp, score, acc, grade, combo, ur, n100, n50, nMiss, nSb, pp, fcPp, hitIdx,
     });
   } else {
@@ -972,25 +989,28 @@ function drawTabular(ctx, text, font, px, anchorX, cy, align, col) {
 }
 
 function drawCpolHudCanvas(ctx, W, H, S, o, st) {
-  const fontFam = `'Inter Tight', "Segoe UI", sans-serif`;
+  const fontFam = `'Inter', "Segoe UI", sans-serif`;
   const dtSec = pvPlaying ? (1 / 60) : 0.016;
   const smooth = (c, t, spd) => {
     if (!pvPlaying) return t;
     const a = 1 - Math.exp(-dtSec * spd);
     return c + (t - c) * a;
   };
+  const hasChoke = st.nMiss > 0 || (st.nSb || 0) > 0;
   if (!pvAnim || !pvPlaying) {
     pvAnim = {
       hp: st.hp, score: st.score, acc: st.acc, ur: st.ur, pp: st.pp, fcPp: st.fcPp, mean: 0,
-      lastCombo: st.combo, punch: 0,
+      fcAlpha: hasChoke ? 1 : 0, lastCombo: st.combo, punch: 0,
     };
   } else {
-    pvAnim.hp = smooth(pvAnim.hp, st.hp, 10);
-    pvAnim.score = smooth(pvAnim.score, st.score, 18);
-    pvAnim.acc = smooth(pvAnim.acc, st.acc, 14);
-    pvAnim.ur = smooth(pvAnim.ur, st.ur, 10);
-    pvAnim.pp = smooth(pvAnim.pp, st.pp, 12);
-    pvAnim.fcPp = smooth(pvAnim.fcPp, st.fcPp, 10);
+    // cpol CountUp-style silky easing
+    pvAnim.hp = smooth(pvAnim.hp, st.hp, 8.5);
+    pvAnim.score = smooth(pvAnim.score, st.score, 7.5);
+    pvAnim.acc = smooth(pvAnim.acc, st.acc, 8.5);
+    pvAnim.ur = smooth(pvAnim.ur, st.ur, 7.5);
+    pvAnim.pp = smooth(pvAnim.pp, st.pp, 7.0);
+    pvAnim.fcPp = smooth(pvAnim.fcPp, st.fcPp, 7.0);
+    pvAnim.fcAlpha = smooth(pvAnim.fcAlpha, hasChoke ? 1 : 0, 7.5);
     if (st.combo >= 100 && Math.floor(st.combo / 100) > Math.floor(pvAnim.lastCombo / 100)) pvAnim.punch = 1;
     else if (st.combo < pvAnim.lastCombo) pvAnim.punch = 0;
     pvAnim.lastCombo = st.combo;
@@ -1004,9 +1024,33 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   const ppStr = String(Math.round(pvAnim.pp));
   const fcStr = `/ ${Math.round(pvAnim.fcPp)}pp`;
 
-  const topCy = st.hasBorder ? 62 * S : 30 * S;
+  // 0. Monochrome (ЧБ) HP Bar in Top-Left Corner (right above strain graph!)
+  if (o.showHpBar) {
+    const bx = 24 * S, by = 24 * S, bw = 260 * S, bh = 6.5 * S;
+    const hpCl = Math.max(0, Math.min(1, pvAnim.hp));
+    ctx.save();
+    rrect(ctx, bx, by, bw, bh, bh / 2);
+    ctx.fillStyle = "rgba(8, 9, 12, 0.55)";
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    const fw = Math.max(bh, bw * hpCl);
+    const gr = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+    gr.addColorStop(0, "rgba(178, 184, 194, 0.76)");
+    gr.addColorStop(1, "rgba(248, 250, 252, 0.98)");
+    rrect(ctx, bx, by, fw, bh, bh / 2);
+    ctx.fillStyle = gr;
+    ctx.fill();
+    ctx.restore();
+    rrect(ctx, bx, by, bw, bh, bh / 2);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.19)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+  }
 
-  // 1. Minimal Ghost Top Telemetry (border-safe Y, crisp tabular counters!)
+  // 1. Minimal Ghost Top Telemetry (FIXED position — never shifts for borders! Natural kerning!)
+  const topCy = 28 * S;
   if (o.showTopBar || o.showScore) {
     const cx = W / 2, leftEdge = cx - 410 * S, rightEdge = cx + 410 * S;
     ctx.save();
@@ -1021,8 +1065,8 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       ctx.textAlign = "left";
       ctx.fillText(`★ ${Number(st.stars || 0).toFixed(2)}`, leftEdge, topCy);
 
-      ctx.fillStyle = "rgba(232,238,248,0.86)";
-      ctx.font = `400 ${Math.round(19.5 * S)}px ${fontFam}`;
+      ctx.fillStyle = "rgba(232,238,248,0.85)";
+      ctx.font = `500 ${Math.round(19 * S)}px ${fontFam}`;
       ctx.fillText(`${Math.round(st.curBpm)} bpm`, leftEdge + 100 * S, topCy);
     }
 
@@ -1032,54 +1076,25 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       ctx.textAlign = "center";
       ctx.fillText(st.grade, rightEdge - 14 * S, topCy);
 
-      const accR = rightEdge - 42 * S;
-      drawTabular(ctx, accStr, `400 ${Math.round(20 * S)}px ${fontFam}`, 20 * S, accR, topCy, 1, "rgba(236,242,250,0.92)");
+      const accR = rightEdge - 44 * S;
+      ctx.font = `500 ${Math.round(19.5 * S)}px ${fontFam}`;
+      ctx.textAlign = "right";
+      ctx.fillStyle = "rgba(236,242,250,0.92)";
+      ctx.fillText(accStr, accR, topCy);
+      const accW = Math.max(ctx.measureText(accStr).width, 74 * S);
 
-      const scR = accR - measureTabular(accStr, 20 * S) - 24 * S;
-      drawTabular(ctx, scoreStr, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, scR, topCy, 1, "#FAFCFF");
+      ctx.font = `700 ${Math.round(23 * S)}px ${fontFam}`;
+      ctx.fillStyle = "#FAFCFF";
+      ctx.fillText(scoreStr, accR - accW - 24 * S, topCy);
     }
     ctx.restore();
   }
 
-  // 1b. Sleek Compact Centered Argon-style HP Bar (matches OverlayRender.cs 1:1!)
-  if (o.showHpBar) {
-    const cx = W / 2, barW = 340 * S, barH = 5 * S;
-    const barY = (o.showTopBar || o.showScore) ? (topCy + 20 * S) : (topCy - 2 * S);
-    const bx = cx - barW / 2;
-    const hpCl = Math.max(0, Math.min(1, pvAnim.hp));
-    const [cEdge, cMid] = hpCl < 0.25
-      ? ["rgba(238,72,68,0.92)", "#FF8480"]
-      : hpCl < 0.55
-        ? ["rgba(240,184,62,0.92)", "#FFE894"]
-        : ["rgba(118,232,162,0.90)", "#E8FCF0"];
-
-    ctx.save();
-    rrect(ctx, bx, barY, barW, barH, barH / 2);
-    ctx.fillStyle = "rgba(8, 10, 14, 0.52)";
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    const fillW = Math.max(barH, barW * hpCl);
-    const fx = cx - fillW / 2;
-    const gr = ctx.createLinearGradient(fx, 0, fx + fillW, 0);
-    gr.addColorStop(0, cEdge);
-    gr.addColorStop(0.5, cMid);
-    gr.addColorStop(1, cEdge);
-    rrect(ctx, fx, barY, fillW, barH, barH / 2);
-    ctx.fillStyle = gr;
-    ctx.fill();
-    ctx.restore();
-    rrect(ctx, bx, barY, barW, barH, barH / 2);
-    ctx.strokeStyle = "rgba(255,255,255,0.18)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 2. Borderless Minimal Ghost Strain Graph (aim / speed / reading)
+  // 2. Borderless Minimal Ghost Strain Graph
+  const strainTop = o.showHpBar ? 48 * S : 24 * S;
   const strainDrawn = Boolean(o.showStrainGraph && simData.aimStrains && simData.aimStrains.length > 1);
   if (strainDrawn) {
-    const px = 24 * S, py = 72 * S, pw = 260 * S, ph = 92 * S;
+    const px = 24 * S, py = strainTop, pw = 260 * S, ph = 88 * S;
     const n = simData.aimStrains.length;
     const step = pw / (n - 1);
     const usableH = ph - 5 * S;
@@ -1129,14 +1144,14 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
 
     const ly = py + ph + 14 * S;
     const legend = [[26, "#6ACE70", "aim"], [96, "#ECF0F6", "speed"], [180, "#E8524A", "reading"]];
-    ctx.font = `400 ${Math.round(13 * S)}px ${fontFam}`;
+    ctx.font = `500 ${Math.round(13 * S)}px ${fontFam}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (const [lx, col, txt] of legend) {
       rrect(ctx, lx * S, ly - 2.6 * S, 14 * S, 5.2 * S, 2.6 * S);
       ctx.fillStyle = col;
       ctx.fill();
-      ctx.fillStyle = "rgba(228,234,244,0.88)";
+      ctx.fillStyle = "rgba(232,238,246,0.90)";
       ctx.fillText(txt, (lx + 19) * S, ly);
     }
   }
@@ -1144,7 +1159,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
   // 2b. Dedicated Hit Counter Row (100 / 50 / MISS / SB)
   if (o.showHitCounter) {
     const sx = 26 * S;
-    const by = strainDrawn ? (72 + 92 + 44) * S : 84 * S;
+    const by = strainDrawn ? (strainTop + 88 * S + 44 * S) : (o.showHpBar ? 54 * S : 28 * S);
     const colW = 64 * S;
     const cols = [
       ["100", st.n100, "#6EE888"],
@@ -1159,16 +1174,59 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     ctx.textBaseline = "middle";
     cols.forEach(([lbl, val, col], idx) => {
       const cx0 = sx + colW * idx;
-      ctx.globalAlpha = val > 0 ? 0.96 : 0.52;
+      ctx.globalAlpha = val > 0 ? 0.96 : 0.54;
       ctx.fillStyle = col;
       ctx.beginPath();
       ctx.arc(cx0 + 2.8 * S, by + 4.5 * S, 2.8 * S, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = `700 ${Math.round(11.5 * S)}px ${fontFam}`;
+      ctx.font = `600 ${Math.round(11.5 * S)}px ${fontFam}`;
       ctx.fillText(lbl, cx0 + 9 * S, by + 4.5 * S);
       ctx.fillStyle = "#F8FAFF";
       ctx.font = `700 ${Math.round(20 * S)}px ${fontFam}`;
       ctx.fillText(String(val), cx0, by + 24 * S);
+    });
+    ctx.restore();
+  }
+
+  // 2c. Live Minimal Monochrome Local Records Board
+  if (o.showRecords && simData.localRecords && simData.localRecords.length) {
+    const rows = [
+      ...simData.localRecords,
+      { player: simData.meta?.player || "You", score: Math.round(pvAnim.score), maxCombo: st.combo, acc: st.acc, isCurrent: true },
+    ].sort((a, b) => b.score - a.score).slice(0, 5);
+
+    const x = 24 * S, y = 264 * S, w = 232 * S, rh = 38 * S, gap = 5 * S;
+    ctx.save();
+    ctx.textBaseline = "middle";
+    rows.forEach((r, idx) => {
+      const ry = y + idx * (rh + gap);
+      rrect(ctx, x, ry, w, rh, 7 * S);
+      ctx.fillStyle = r.isCurrent ? "rgba(34,38,46,0.62)" : "rgba(12,13,16,0.36)";
+      ctx.fill();
+      ctx.strokeStyle = r.isCurrent ? "rgba(255,255,255,0.78)" : "rgba(255,255,255,0.14)";
+      ctx.lineWidth = r.isCurrent ? 1.4 : 1;
+      ctx.stroke();
+      if (r.isCurrent) {
+        rrect(ctx, x + 3 * S, ry + 7 * S, 3 * S, rh - 14 * S, 1.5 * S);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fill();
+      }
+
+      const mc = r.isCurrent ? "#FFFFFF" : "#E4EAF2";
+      const sc = r.isCurrent ? "rgba(224,230,240,0.90)" : "rgba(198,204,214,0.66)";
+      ctx.fillStyle = mc;
+      ctx.textAlign = "left";
+      ctx.font = `700 ${Math.round(13 * S)}px ${fontFam}`;
+      ctx.fillText(`#${idx + 1}`, x + 12 * S, ry + rh / 2);
+      ctx.font = `600 ${Math.round(13 * S)}px ${fontFam}`;
+      const nm = (r.player || "Player").slice(0, 12);
+      ctx.fillText(nm, x + 36 * S, ry + 12 * S);
+      ctx.fillStyle = sc;
+      ctx.font = `500 ${Math.round(12 * S)}px ${fontFam}`;
+      ctx.fillText(fmtScore(r.score), x + 36 * S, ry + 27 * S);
+      ctx.textAlign = "right";
+      ctx.font = `600 ${Math.round(12 * S)}px ${fontFam}`;
+      ctx.fillText(`${r.maxCombo}x`, x + w - 10 * S, ry + 27 * S);
     });
     ctx.restore();
   }
@@ -1220,7 +1278,7 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
       const tx = barX + barW + 10 * S;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.font = `700 ${Math.round(15.5 * S)}px ${fontFam}`;
+      ctx.font = `600 ${Math.round(15.5 * S)}px ${fontFam}`;
       ctx.fillStyle = "#F6F8FC";
       ctx.fillText(String(kb.count), tx, ly + 11.5 * S);
       ctx.font = `400 ${Math.round(13.5 * S)}px ${fontFam}`;
@@ -1232,47 +1290,61 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
     drawLane(simData.k2Events || [], topY + laneH + gap, "k2");
   }
 
-  // 4. Minimal Ghost Bottom Bar (Crisp Tabular Combo + Clean UR + Transparent Hit Error Bar + Dynamic Live PP / FC PP)
+  // 4. Minimal Ghost Bottom Bar (FIXED position, FC PP shown ONLY after a miss or SB!)
   const cx = W / 2;
-  const lift = st.hasBorder ? 26 * S : 0;
-  const baseY = H - 36 * S - lift;
+  const baseY = H - 36 * S;
 
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.8)";
   ctx.shadowBlur = 4;
   ctx.shadowOffsetY = 1.2;
+  ctx.textBaseline = "middle";
 
   if (o.showCombo) {
     const cSz = 30 * S * (1 + pvAnim.punch * 0.14);
-    drawTabular(ctx, comboStr, `700 ${Math.round(cSz)}px ${fontFam}`, cSz, cx - 188 * S, baseY, 1, "#FAFCFF");
+    ctx.font = `700 ${Math.round(cSz)}px ${fontFam}`;
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#FAFCFF";
+    ctx.fillText(comboStr, cx - 188 * S, baseY);
   }
 
   if (o.showPP || o.showFcPP) {
     const px = cx + 188 * S;
-    if (o.showPP && o.showFcPP) {
-      drawTabular(ctx, ppStr, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
-      const ppW = measureTabular(ppStr, 28 * S);
-      drawTabular(ctx, fcStr, `400 ${Math.round(18.5 * S)}px ${fontFam}`, 18.5 * S, px + ppW + 7 * S, baseY + 3 * S, -1, "rgba(212,220,234,0.77)");
+    const showFcNow = o.showFcPP && pvAnim.fcAlpha > 0.02;
+    ctx.textAlign = "left";
+    if (o.showPP && showFcNow) {
+      ctx.font = `700 ${Math.round(28 * S)}px ${fontFam}`;
+      ctx.fillStyle = "#FAFCFF";
+      ctx.fillText(ppStr, px, baseY);
+      const ppW = ctx.measureText(ppStr).width;
+      ctx.font = `500 ${Math.round(18.5 * S)}px ${fontFam}`;
+      ctx.fillStyle = `rgba(212,220,234,${(0.77 * pvAnim.fcAlpha).toFixed(2)})`;
+      ctx.fillText(fcStr, px + ppW + 9 * S, baseY + 3 * S);
     } else if (o.showPP) {
-      drawTabular(ctx, `${ppStr}pp`, `700 ${Math.round(28 * S)}px ${fontFam}`, 28 * S, px, baseY, -1, "#FAFCFF");
-    } else {
-      drawTabular(ctx, fcStr.replace(/^\/\s*/, ""), `700 ${Math.round(26 * S)}px ${fontFam}`, 26 * S, px, baseY, -1, "#FAFCFF");
+      ctx.font = `700 ${Math.round(28 * S)}px ${fontFam}`;
+      ctx.fillStyle = "#FAFCFF";
+      ctx.fillText(`${ppStr}pp`, px, baseY);
+    } else if (showFcNow) {
+      ctx.font = `700 ${Math.round(26 * S)}px ${fontFam}`;
+      ctx.fillStyle = `rgba(250,252,255,${pvAnim.fcAlpha.toFixed(2)})`;
+      ctx.fillText(fcStr.replace(/^\/\s*/, ""), px, baseY);
     }
   }
 
   if (o.showUR) {
-    const urTop = H - 72 * S - lift;
+    const urTop = H - 72 * S;
     ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
     ctx.fillStyle = "rgba(208,218,232,0.78)";
-    ctx.font = `700 ${Math.round(11.5 * S)}px ${fontFam}`;
+    ctx.font = `600 ${Math.round(11.5 * S)}px ${fontFam}`;
     ctx.fillText("UR", cx, urTop + 5 * S);
-    drawTabular(ctx, urStr, `700 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, cx, urTop + 23 * S, 0, "#FAFCFF");
+    ctx.fillStyle = "#FAFCFF";
+    ctx.font = `700 ${Math.round(19.5 * S)}px ${fontFam}`;
+    ctx.fillText(urStr, cx, urTop + 23 * S);
   }
   ctx.restore();
 
   if (o.showHitError) {
-    const barW = 300 * S, barH = 5.5 * S, bx = cx - barW / 2, by = H - 34 * S - lift;
+    const barW = 300 * S, barH = 5.5 * S, bx = cx - barW / 2, by = H - 34 * S;
     const w50 = Math.max(40, simData.meta.w50 || 120);
     const w100 = Math.max(20, simData.meta.w100 || 80);
     const w300 = Math.max(10, simData.meta.w300 || 35);
@@ -1349,35 +1421,10 @@ function drawClassicHudCanvas(ctx, W, H, S, o, st) {
 
 function updateStaticIndicators() {
   const o = collectOptions();
-  const encLabel = o.encoder === "h264_nvenc" ? "NVENC H.264" : o.encoder === "hevc_nvenc" ? "NVENC HEVC" : "CPU x264";
-  const mbChip = o.motionBlur ? `<span class="spec-pill hi">MB ${o.mbMultiplier}x</span>` : "";
-  $("pvSpecPills").innerHTML = `
-    <span class="spec-pill">${o.width}&times;${o.height}</span>
-    <span class="spec-pill">${o.fps} FPS</span>
-    <span class="spec-pill hi">${encLabel} CQ${o.quality}</span>
-    ${mbChip}
-  `;
-
-  $("pvMeterGlobal").style.width = `${o.volumeGlobal}%`;
-  $("pvMeterMusic").style.width = `${Math.round((o.volumeMusic * o.volumeGlobal) / 100)}%`;
-  $("pvMeterHit").style.width = `${Math.round((o.volumeHitsound * o.volumeGlobal) / 100)}%`;
-  $("pvNoBmHit").hidden = !o.ignoreBeatmapHitsounds;
-
-  const totalRef = simData ? Math.max(30, (simData.meta.mapEnd || 180000) / 1000) : 180;
-  const s = o.startSec !== "" ? Math.max(0, Number(o.startSec)) : null;
-  const e = o.endSec !== "" ? Math.max(0, Number(o.endSec)) : null;
-  $("pvSkipZone").style.width = o.skipIntro && s === null ? "10%" : "0%";
-  if (s !== null || e !== null) {
-    const startPct = s !== null ? Math.min(95, (s / totalRef) * 100) : (o.skipIntro ? 10 : 0);
-    const endPct = e !== null ? Math.min(100, Math.max(startPct + 4, (e / totalRef) * 100)) : 100;
-    $("pvClipRange").style.left = `${startPct}%`;
-    $("pvClipRange").style.width = `${endPct - startPct}%`;
-    $("pvClipLabel").textContent = `${s ?? 0}с — ${e ?? "конец"}с`;
-  } else {
-    $("pvClipRange").style.left = o.skipIntro ? "10%" : "0%";
-    $("pvClipRange").style.width = o.skipIntro ? "90%" : "100%";
-    $("pvClipLabel").textContent = o.skipIntro ? "Без интро" : "Вся карта";
-  }
+  const encLabel = o.encoder === "h264_nvenc" ? "NVENC" : o.encoder === "hevc_nvenc" ? "HEVC" : "x264";
+  const mbTxt = o.motionBlur ? ` · MB ${o.mbMultiplier}x` : "";
+  const el = $("pvSpecLine");
+  if (el) el.textContent = `${o.width}×${o.height} · ${o.fps}fps · ${encLabel} CQ${o.quality}${mbTxt}`;
 }
 
 function bindPreviewInteractions() {
@@ -1427,10 +1474,11 @@ function bindPreviewInteractions() {
     syncAudioParams();
   });
 
-  $("btnPvPlay").addEventListener("click", togglePreviewPlayback);
-  $("btnPvBack5").addEventListener("click", () => seekPreviewTo(pvCurMapMs - 5000));
-  $("btnPvFwd5").addEventListener("click", () => seekPreviewTo(pvCurMapMs + 5000));
-  $("btnPvMute").addEventListener("click", () => {
+  $("btnPvPlay").addEventListener("click", (e) => { e.currentTarget.blur(); togglePreviewPlayback(); });
+  $("btnPvBack5").addEventListener("click", (e) => { e.currentTarget.blur(); seekPreviewTo(pvCurMapMs - 5000); });
+  $("btnPvFwd5").addEventListener("click", (e) => { e.currentTarget.blur(); seekPreviewTo(pvCurMapMs + 5000); });
+  $("btnPvMute").addEventListener("click", (e) => {
+    e.currentTarget.blur();
     pvMuted = !pvMuted;
     $("icoVolOn").hidden = pvMuted;
     $("icoVolOff").hidden = !pvMuted;
@@ -1438,6 +1486,7 @@ function bindPreviewInteractions() {
   });
   $("pvSpeedPill").querySelectorAll("button").forEach((btn) => {
     btn.addEventListener("click", () => {
+      btn.blur();
       pvSpeed = Number(btn.dataset.spd) || 1.0;
       $("pvSpeedPill").querySelectorAll("button").forEach((b) => {
         b.setAttribute("aria-pressed", String(b === btn));
@@ -1449,11 +1498,19 @@ function bindPreviewInteractions() {
     $("pvEngineImg").hidden = true;
     seekPreviewTo(Number($("pvScrub").value) * 1000);
   });
+  $("pvScrub").addEventListener("change", (e) => e.currentTarget.blur());
+  $("pvVolSlider").addEventListener("change", (e) => e.currentTarget.blur());
+
+  // 100% reliable Space / Arrow hotkeys (blurs focused buttons so Space NEVER double-triggers click!)
   window.addEventListener("keydown", (e) => {
-    const tag = (e.target && e.target.tagName) || "";
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const ae = document.activeElement;
+    const tag = (ae && ae.tagName) || "";
+    const isText = (tag === "INPUT" && ae.type !== "range" && ae.type !== "checkbox") || tag === "TEXTAREA" || tag === "SELECT";
+    if (isText) return;
     if (e.code === "Space" && simData) {
       e.preventDefault();
+      e.stopPropagation();
+      if (ae && typeof ae.blur === "function") ae.blur();
       togglePreviewPlayback();
     } else if (e.code === "ArrowLeft" && simData) {
       e.preventDefault();
@@ -1462,7 +1519,7 @@ function bindPreviewInteractions() {
       e.preventDefault();
       seekPreviewTo(pvCurMapMs + 5000);
     }
-  });
+  }, true);
 
   // Optional on-demand engine snapshot
   $("btnPvSnapshot").addEventListener("click", async () => {
@@ -1505,8 +1562,6 @@ function bindPreviewInteractions() {
   document.querySelectorAll("[data-zone]").forEach((ctrl) => {
     ctrl.addEventListener("mouseenter", () => {
       const zKey = ctrl.dataset.zone;
-      $("pvAudioBox").classList.toggle("pv-highlight", zKey === "audio");
-      $("pvTimelineBox").classList.toggle("pv-highlight", zKey === "timeline");
       const map = hudStyle === "cpol" ? ZONES_CPOL : ZONES_CLASSIC;
       const z = map[zKey];
       if (z) {
@@ -1522,8 +1577,6 @@ function bindPreviewInteractions() {
     });
     ctrl.addEventListener("mouseleave", () => {
       zoneBox.hidden = true;
-      $("pvAudioBox").classList.remove("pv-highlight");
-      $("pvTimelineBox").classList.remove("pv-highlight");
     });
   });
 }
@@ -1602,9 +1655,9 @@ function collectOptions() {
     showScore: $("optShowScore").checked,
     showCombo: $("optShowCombo").checked,
     showHpBar: $("optShowHpBar").checked,
+    showRecords: $("optShowRecords").checked,
     showMods: $("optShowMods").checked,
     showSkinBorder: $("optShowSkinBorder").checked,
-    showPlayfieldBorder: $("optShowBoundaries").checked,
     classicScore: $("optClassicScore").checked,
 
     volumeGlobal: Number($("optVolGlobal").value),
@@ -1670,9 +1723,9 @@ function applyPreset(p) {
   setChk("optShowScore", p.showScore);
   setChk("optShowCombo", p.showCombo);
   setChk("optShowHpBar", p.showHpBar);
+  setChk("optShowRecords", p.showRecords);
   setChk("optShowMods", p.showMods);
   setChk("optShowSkinBorder", p.showSkinBorder);
-  setChk("optShowBoundaries", p.showPlayfieldBorder);
   setChk("optClassicScore", p.classicScore);
 
   setVal("optVolGlobal", p.volumeGlobal);

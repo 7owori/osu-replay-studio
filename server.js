@@ -3,8 +3,8 @@ const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
 const { parseOsrHeader } = require("./lib/osr");
-const { RenderManager, resolvePaths, PROJECT_ROOT } = require("./lib/danser");
-const { getReplaySimulation, parseSkinIni, findSkinSprite, findSkinAudio, lookupBeatmapMetaMap, searchBeatmapMd5Set } = require("./lib/replay-sim");
+const { RenderManager, resolvePaths, PROJECT_ROOT, exactEngineDiffCache, applyExactCalibration } = require("./lib/danser");
+const { getReplaySimulation, getLocalBeatmapRecords, parseSkinIni, findSkinSprite, findSkinAudio, lookupBeatmapMetaMap, searchBeatmapMd5Set } = require("./lib/replay-sim");
 const { AutoUpdater, GITHUB_REPO } = require("./lib/updater");
 const APP_VERSION = require("./package.json").version || "2.1.0";
 
@@ -330,13 +330,18 @@ function startServer(config = {}) {
         return sendJson(res, 200, listReplays({ source, q, refresh }));
       }
 
-      // Fast <35ms real replay simulation data for instant 60fps interactive preview!
+      // Fast <50ms real replay simulation data + cached 2026-07-06 exact SR/PP + real local beatmap records!
       if (req.method === "GET" && pathname === "/api/replay-data") {
         const rp = parsed.searchParams.get("path") || "";
         if (!rp || !fs.existsSync(rp)) return sendJson(res, 404, { error: "Replay not found" });
-        const sim = getReplaySimulation(rp, paths.danserDir, paths.osuSongsDir);
+        let sim = getReplaySimulation(rp, paths.danserDir, paths.osuSongsDir);
+        const cacheKey = `${sim.meta.beatmapMd5}|${(sim.meta.mods || []).join(",")}|${sim.meta.isLazer ? 1 : 0}`;
+        const cachedExact = exactEngineDiffCache.get(cacheKey);
+        if (cachedExact) sim = applyExactCalibration(sim, cachedExact);
+        const localRecords = getLocalBeatmapRecords(sim.meta.beatmapMd5, rp, [LAZER_EXPORTS_DIR, paths.osuReplaysDir, UPLOADS_DIR]);
         return sendJson(res, 200, {
-          meta: { ...sim.meta, bgPath: undefined, audioPath: undefined },
+          meta: { ...sim.meta, bgPath: undefined, audioPath: undefined, exactCalibrated: Boolean(cachedExact) },
+          localRecords,
           bpmPoints: sim.bpmPoints,
           aimStrains: sim.aimStrains,
           speedStrains: sim.speedStrains,
@@ -347,6 +352,14 @@ function startServer(config = {}) {
           hitObjects: sim.hitObjects,
           previewCursor: sim.previewCursor,
         });
+      }
+
+      // Async exact 2026-07-06 SR & PP probe matching osu.ppy.sh to the exact decimal (cached!)
+      if (req.method === "GET" && pathname === "/api/replay-exact-pp") {
+        const rp = parsed.searchParams.get("path") || "";
+        if (!rp || !fs.existsSync(rp)) return sendJson(res, 404, { error: "Replay not found" });
+        const exact = await renderManager.probeExactDiff(rp);
+        return sendJson(res, 200, exact || {});
       }
 
       // Serve exact beatmap audio with HTTP Range support for Rewind-style preview!
@@ -410,6 +423,7 @@ function startServer(config = {}) {
           "hitcircle", "hitcircleoverlay", "approachcircle", "cursor", "cursortrail",
           "sliderb0", "sliderfollowcircle", "reversearrow", "followpoint",
           "hit100", "hit50", "hit0", "scorebar-bg",
+          "ranking-X", "ranking-XH", "ranking-S", "ranking-SH", "ranking-A", "ranking-B", "ranking-C", "ranking-D",
         ];
         const sprites = {};
         if (skinDir) {

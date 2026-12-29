@@ -1,7 +1,25 @@
 @font-face {
-  font-family: 'Inter Tight';
-  src: url('/fonts/InterTight.ttf');
-  font-weight: 100 900;
+  font-family: 'Inter';
+  src: url('/fonts/Inter-Regular.ttf');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/Inter-Medium.ttf');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/Inter-SemiBold.ttf');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/Inter-Bold.ttf');
+  font-weight: 700;
   font-display: swap;
 }
 @font-face {
@@ -17,32 +35,32 @@
   font-display: swap;
 }
 
-/* ===== 100% Monochrome Design System (YaytsePlayer / Yaytsatube) ===== */
+/* ===== Refined Minimal Monochrome Studio ===== */
 :root {
   color-scheme: dark;
   --tint: 255, 255, 255;
-  --bg: #161616;
-  --deep: #1E1E1E;
-  --card: #222222;
-  --pop: rgba(26, 26, 26, .95);
-  --line: rgba(255, 255, 255, .095);
-  --title: #EDEDED;
-  --ink: #D4D4D4;
-  --muted: #969696;
-  --dim: #707070;
-  --well: rgba(255, 255, 255, .055);
-  --hover: rgba(255, 255, 255, .09);
-  --pressed: rgba(255, 255, 255, .15);
-  --edge: inset 0 0 0 1px rgba(255, 255, 255, .095);
+  --bg: #131313;
+  --deep: #181818;
+  --card: #1B1B1B;
+  --pop: rgba(24, 24, 24, .96);
+  --line: rgba(255, 255, 255, .075);
+  --title: #F0F0F0;
+  --ink: #D0D0D0;
+  --muted: #8C8C8C;
+  --dim: #626262;
+  --well: rgba(255, 255, 255, .042);
+  --hover: rgba(255, 255, 255, .075);
+  --pressed: rgba(255, 255, 255, .13);
+  --edge: inset 0 0 0 1px rgba(255, 255, 255, .075);
   --shadow: 0 14px 36px rgba(0, 0, 0, .52);
-  --monoFill: #E6E6E6;
-  --monoOnFill: #141414;
-  --monoSoft: rgba(255, 255, 255, .13);
-  --monoEdge: rgba(255, 255, 255, .28);
-  --trackBg: rgba(255, 255, 255, .16);
+  --monoFill: #EAEAEA;
+  --monoOnFill: #121212;
+  --monoSoft: rgba(255, 255, 255, .11);
+  --monoEdge: rgba(255, 255, 255, .24);
+  --trackBg: rgba(255, 255, 255, .14);
   --ok: #5FA36A;
   --bad: #D96B66;
-  --sans: "Segoe UI Variable Text", "Segoe UI", 'Inter Tight', sans-serif;
+  --sans: 'Inter', "Segoe UI", sans-serif;
   --mono: 'IBM Plex Mono', "Cascadia Mono", Consolas, monospace;
 }
 
@@ -626,16 +644,11 @@ select.field-input option { background: var(--card); color: var(--title); }
 }
 .pv-dot.busy { background: var(--title); animation: blink 1s ease-in-out infinite; }
 .preview-title { font: 600 13px var(--sans); color: var(--title); }
-.spec-pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.spec-pill {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--well);
-  box-shadow: var(--edge);
-  font: 500 11px/1.25 var(--mono);
+.spec-line {
+  font: 400 11.5px var(--mono);
   color: var(--muted);
+  white-space: nowrap;
 }
-.spec-pill.hi { background: var(--monoSoft); color: var(--title); }
 
 /* Container-Query Strict 16:9 Box: ZERO distortion, ZERO square stretch, 100% aligned zones! */
 .preview-stage-outer {

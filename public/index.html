@@ -30,7 +30,7 @@
         <div class="brand-text">
           <div class="brand-row">
             <span class="brand-name">osu! Studio</span>
-            <span id="appVersion" class="ver-pill">v2.5.0</span>
+            <span id="appVersion" class="ver-pill">v2.6.0</span>
           </div>
           <span class="brand-sub">локальный рендер реплеев &middot; NVENC</span>
         </div>
@@ -288,19 +288,19 @@
                 <label class="egg-toggle" data-zone="full"><input id="optShowHud" type="checkbox" checked /><span class="sq"></span><span><b>Показывать HUD</b></span></label>
                 <label class="egg-toggle" data-zone="topBar"><input id="optShowTopBar" type="checkbox" checked /><span class="sq"></span><span>Верхняя панель (★ / BPM)</span></label>
                 <label class="egg-toggle" data-zone="topBar"><input id="optShowScore" type="checkbox" checked /><span class="sq"></span><span>Счёт, точность и ранг</span></label>
-                <label class="egg-toggle" data-zone="hpBar"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP</span></label>
+                <label class="egg-toggle" data-zone="hpBar"><input id="optShowHpBar" type="checkbox" checked /><span class="sq"></span><span>Полоса HP (ч/б в углу)</span></label>
                 <label class="egg-toggle" data-zone="strain"><input id="optShowStrainGraph" type="checkbox" checked /><span class="sq"></span><span>График (aim / speed / reading)</span></label>
                 <label class="egg-toggle" data-zone="keys"><input id="optShowKeyOverlay" type="checkbox" checked /><span class="sq"></span><span>Клавиши K1/K2 (визуализатор)</span></label>
                 <label class="egg-toggle" data-zone="keys"><input id="optShowTapBpm" type="checkbox" checked /><span class="sq"></span><span>BPM нажатий у клавиш</span></label>
                 <label class="egg-toggle" data-zone="combo"><input id="optShowCombo" type="checkbox" checked /><span class="sq"></span><span>Комбо</span></label>
                 <label class="egg-toggle" data-zone="pp"><input id="optShowPP" type="checkbox" checked /><span class="sq"></span><span>PP-счётчик</span></label>
-                <label class="egg-toggle" data-zone="pp"><input id="optShowFcPP" type="checkbox" checked /><span class="sq"></span><span>PP если FC (без миссов)</span></label>
-                <label class="egg-toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span class="sq"></span><span>Шкала точности (прозрачная)</span></label>
+                <label class="egg-toggle" data-zone="pp"><input id="optShowFcPP" type="checkbox" checked /><span class="sq"></span><span>PP если FC (при миссе / SB)</span></label>
+                <label class="egg-toggle" data-zone="hitError"><input id="optShowHitError" type="checkbox" checked /><span class="sq"></span><span>Шкала точности</span></label>
                 <label class="egg-toggle" data-zone="ur"><input id="optShowUR" type="checkbox" checked /><span class="sq"></span><span>Unstable Rate (UR)</span></label>
                 <label class="egg-toggle" data-zone="hitCounter"><input id="optShowHitCounter" type="checkbox" checked /><span class="sq"></span><span>Счётчик 100 / 50 / Miss / SB</span></label>
+                <label class="egg-toggle" data-zone="records"><input id="optShowRecords" type="checkbox" checked /><span class="sq"></span><span>Локальные рекорды карты</span></label>
                 <label class="egg-toggle" data-zone="mods"><input id="optShowMods" type="checkbox" checked /><span class="sq"></span><span>Иконки модов (без Lazer)</span></label>
                 <label class="egg-toggle" data-zone="playfield"><input id="optShowSkinBorder" type="checkbox" checked /><span class="sq"></span><span>Рамка из скина <small id="skinBorderHint" style="color:var(--dim)"></small></span></label>
-                <label class="egg-toggle" data-zone="playfield"><input id="optShowBoundaries" type="checkbox" /><span class="sq"></span><span>Рамка игрового поля</span></label>
                 <label class="egg-toggle" data-zone="aimError"><input id="optShowAimError" type="checkbox" /><span class="sq"></span><span>Aim Error Meter</span></label>
                 <label class="egg-toggle" data-zone="topBar"><input id="optClassicScore" type="checkbox" /><span class="sq"></span><span>Classic Score</span></label>
               </div>
@@ -365,8 +365,8 @@
             <div class="preview-head">
               <div class="preview-head-left">
                 <span id="pvDot" class="pv-dot"></span>
-                <span class="preview-title">Предпросмотр 16:9</span>
-                <div id="pvSpecPills" class="spec-pills"></div>
+                <span class="preview-title">Предпросмотр</span>
+                <span id="pvSpecLine" class="spec-line"></span>
               </div>
               <div class="pv-head-right">
                 <div class="pv-vol-wrap" title="Громкость предпросмотра">
@@ -430,24 +430,6 @@
                 <button type="button" data-spd="0.75" aria-pressed="false">0.75&times;</button>
                 <button type="button" data-spd="1" aria-pressed="true">1&times;</button>
                 <button type="button" data-spd="1.5" aria-pressed="false">1.5&times;</button>
-              </div>
-            </div>
-
-            <div class="pv-strip">
-              <div id="pvAudioBox" class="pv-strip-item">
-                <span class="pv-strip-lbl">Аудио</span>
-                <div class="pv-meter-pill">Общ <span class="pv-meter"><i id="pvMeterGlobal"></i></span></div>
-                <div class="pv-meter-pill">Муз <span class="pv-meter"><i id="pvMeterMusic"></i></span></div>
-                <div class="pv-meter-pill">Хит <span class="pv-meter"><i id="pvMeterHit"></i></span></div>
-                <span id="pvNoBmHit" class="pv-mini-tag" hidden>без хитс. карты</span>
-              </div>
-              <div id="pvTimelineBox" class="pv-strip-item pv-timeline-item">
-                <span class="pv-strip-lbl">Клип</span>
-                <div class="pv-tl-track">
-                  <div id="pvSkipZone" class="pv-tl-skip"></div>
-                  <div id="pvClipRange" class="pv-tl-range"></div>
-                </div>
-                <span id="pvClipLabel" class="pv-tl-lbl">Вся карта</span>
               </div>
             </div>
           </div>
