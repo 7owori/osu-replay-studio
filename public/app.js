@@ -1271,13 +1271,19 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
 
     if (o.showScore) {
       const rightAnchor = cx + hpHalf + sideGap;
-      const scW = pvOdo.score.draw(ctx, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, rightAnchor, topCy, -1, "#FAFCFF");
-      const accL = rightAnchor + Math.max(scW, 64 * S) + 24 * S;
-      const accW = pvOdo.acc.draw(ctx, `500 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, accL, topCy, -1, "rgba(236,242,250,0.92)", "", "%");
+      ctx.font = `700 ${Math.round(23 * S)}px ${fontFam}`;
+      const maxScRef = Math.max(999999, simData.meta?.totalScore || 0);
+      const scoreSlotW = Math.max(96 * S, ctx.measureText(fmtScore(maxScRef).replace(/1/g, "8")).width + 12 * S);
+      ctx.font = `500 ${Math.round(19.5 * S)}px ${fontFam}`;
+      const accSlotW = Math.max(78 * S, ctx.measureText("100.00%").width + 8 * S);
+
+      pvOdo.score.draw(ctx, `700 ${Math.round(23 * S)}px ${fontFam}`, 23 * S, rightAnchor, topCy, -1, "#FAFCFF");
+      const accL = rightAnchor + scoreSlotW + 20 * S;
+      pvOdo.acc.draw(ctx, `500 ${Math.round(19.5 * S)}px ${fontFam}`, 19.5 * S, accL, topCy, -1, "rgba(236,242,250,0.92)", "", "%");
       ctx.fillStyle = gradeColor(st.grade);
       ctx.font = `700 ${Math.round(24 * S)}px ${fontFam}`;
       ctx.textAlign = "left";
-      ctx.fillText(st.grade, accL + accW + 18 * S, topCy);
+      ctx.fillText(st.grade, accL + accSlotW + 16 * S, topCy);
     }
     ctx.restore();
   }
@@ -1507,14 +1513,15 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
           }
           ctx.restore();
 
-          const gr = r.grade === "SS" ? "X" : (r.grade || "S");
+          const rawGr = r.grade || "S";
+          const gr = (rawGr === "X" || rawGr === "XH") ? "SS" : (rawGr === "SH" ? "S" : rawGr);
           ctx.save();
           ctx.shadowColor = "rgba(0,0,0,0.9)";
           ctx.shadowBlur = 4;
-          ctx.fillStyle = gradeColor(r.grade || "S");
+          ctx.fillStyle = (rawGr === "XH" || rawGr === "SH") ? "#E0E8F6" : gradeColor(gr);
           ctx.textAlign = "right";
-          ctx.font = `700 ${Math.round(16 * S)}px ${fontFam}`;
-          ctx.fillText(gr, avX + avSz - 3 * S, avY + avSz - 7 * S);
+          ctx.font = `700 ${Math.round((gr.length > 1 ? 13.5 : 16) * S)}px ${fontFam}`;
+          ctx.fillText(gr, avX + avSz - 2.5 * S, avY + avSz - 6.5 * S);
           ctx.restore();
 
           const tx = avX + avSz + 10 * S, topY1 = ry + 15.5 * S, botY1 = ry + 37.5 * S, rEdge = rowW - 6 * S;
@@ -1551,22 +1558,56 @@ function drawCpolHudCanvas(ctx, W, H, S, o, st) {
           ctx.font = `500 ${Math.round(13.5 * S)}px ${fontFam}`;
           ctx.fillText(`${Number(r.acc || 0).toFixed(2)}%`, rEdge, botY1);
 
-          let mx = rowW + 10 * S;
-          for (const m of (r.mods || []).slice(0, 3)) {
+          const modList = (r.mods || []).slice(0, 4);
+          const mSz = 24 * S, mStep = mSz * 0.74, mRad = mSz * 0.24;
+          const mTop = ry + (rowH - mSz) / 2;
+          modList.forEach((m, mi) => {
             const [mr, mg, mb] = modBadgeColor(m);
-            const mw = 26 * S, mh = 18 * S, my = ry + (rowH - mh) / 2;
-            rrect(ctx, mx, my, mw, mh, 4 * S);
-            ctx.fillStyle = `rgba(${Math.round(mr * 0.58)},${Math.round(mg * 0.58)},${Math.round(mb * 0.58)},${r.isCurrent ? 0.82 : 0.62})`;
+            const mx = rowW + 10 * S + mi * mStep;
+            const u = String(m || "").toUpperCase();
+            if (mi > 0) {
+              rrect(ctx, mx - mSz * 0.08, mTop + mSz * 0.06, mSz, mSz, mRad);
+              ctx.fillStyle = "rgba(0,0,0,0.56)";
+              ctx.fill();
+            }
+            rrect(ctx, mx, mTop, mSz, mSz, mRad);
+            ctx.fillStyle = `rgba(${Math.round(mr * 0.36)},${Math.round(mg * 0.36)},${Math.round(mb * 0.36)},${r.isCurrent ? 0.90 : 0.80})`;
             ctx.fill();
-            ctx.strokeStyle = `rgba(${mr},${mg},${mb},${r.isCurrent ? 0.92 : 0.74})`;
-            ctx.lineWidth = 1;
+            ctx.strokeStyle = `rgba(${mr},${mg},${mb},${r.isCurrent ? 0.86 : 0.72})`;
+            ctx.lineWidth = 1.1;
             ctx.stroke();
-            ctx.fillStyle = "#F5F8FF";
-            ctx.textAlign = "center";
-            ctx.font = `700 ${Math.round(9.5 * S)}px ${fontFam}`;
-            ctx.fillText(m, mx + mw / 2, my + mh / 2 + 0.5);
-            mx += mw + 3 * S;
-          }
+
+            const icx = mx + mSz / 2, icy = mTop + mSz / 2, r0 = mSz * 0.28;
+            const fg = `rgb(${Math.min(255, mr + 95)},${Math.min(255, mg + 95)},${Math.min(255, mb + 95)})`;
+            ctx.save();
+            ctx.strokeStyle = fg; ctx.fillStyle = fg; ctx.lineWidth = Math.max(1.4, mSz * 0.085);
+            ctx.lineCap = "round"; ctx.lineJoin = "round";
+            if (u === "DT") {
+              ctx.beginPath(); ctx.moveTo(icx - r0 * 0.95, icy - r0 * 0.72); ctx.lineTo(icx + r0 * 0.02, icy); ctx.lineTo(icx - r0 * 0.95, icy + r0 * 0.72); ctx.fill();
+              ctx.beginPath(); ctx.moveTo(icx - r0 * 0.02, icy - r0 * 0.72); ctx.lineTo(icx + r0 * 0.95, icy); ctx.lineTo(icx - r0 * 0.02, icy + r0 * 0.72); ctx.fill();
+            } else if (u === "HR") {
+              ctx.beginPath();
+              ctx.moveTo(icx - r0 * 0.72, icy + r0 * 0.45); ctx.lineTo(icx - r0 * 0.72, icy - r0 * 0.78);
+              ctx.lineTo(icx - r0 * 0.18, icy - r0 * 0.12); ctx.lineTo(icx + r0 * 0.18, icy - r0 * 0.12);
+              ctx.lineTo(icx + r0 * 0.72, icy - r0 * 0.78); ctx.lineTo(icx + r0 * 0.72, icy + r0 * 0.45);
+              ctx.stroke();
+              ctx.beginPath(); ctx.moveTo(icx - r0 * 0.58, icy + r0 * 0.65); ctx.lineTo(icx + r0 * 0.58, icy + r0 * 0.65); ctx.stroke();
+            } else if (u === "HD") {
+              ctx.beginPath(); ctx.ellipse(icx, icy, r0 * 0.9, r0 * 0.52, 0, 0, Math.PI * 2); ctx.stroke();
+              ctx.beginPath(); ctx.arc(icx, icy, r0 * 0.24, 0, Math.PI * 2); ctx.fill();
+              ctx.beginPath(); ctx.moveTo(icx - r0 * 0.72, icy + r0 * 0.72); ctx.lineTo(icx + r0 * 0.72, icy - r0 * 0.72); ctx.stroke();
+            } else if (u === "NC") {
+              ctx.beginPath();
+              ctx.moveTo(icx - r0 * 0.45, icy + r0 * 0.45); ctx.lineTo(icx - r0 * 0.45, icy - r0 * 0.65);
+              ctx.lineTo(icx + r0 * 0.55, icy - r0 * 0.80); ctx.lineTo(icx + r0 * 0.55, icy + r0 * 0.25);
+              ctx.stroke();
+              ctx.beginPath(); ctx.arc(icx - r0 * 0.55, icy + r0 * 0.42, r0 * 0.26, 0, Math.PI * 2); ctx.fill();
+              ctx.beginPath(); ctx.arc(icx + r0 * 0.42, icy + r0 * 0.22, r0 * 0.26, 0, Math.PI * 2); ctx.fill();
+            } else {
+              ctx.beginPath(); ctx.arc(icx, icy, r0 * 0.58, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.restore();
+          });
           ctx.restore();
         }
       }
